@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
     QDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu,
     QPushButton, QScrollArea, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
+from .advisor import RelocationAdvisorDialog
 from .dialogs import NoWheelComboBox
 
 from media_info import format_duration, format_duration_short
@@ -516,9 +517,15 @@ class LibraryPage(QWidget):
         self.btn_paths = QPushButton(T("⚙ تنظیمات"))
         self.btn_paths.setObjectName("PrimaryBtn")
         self.btn_paths.setToolTip(T("مسیرها، دسته‌ها، پوسته، پخش‌کننده و تنظیمات کش"))
+        self.btn_advisor = QPushButton(T("🧭 پیشنهاد انتقال"))
+        self.btn_advisor.setObjectName("FlatBtn")
+        self.btn_advisor.setToolTip(T(
+            "فقط پیشنهاد می‌دهد — هیچ فایلی جابه‌جا نمی‌شود؛ انتقال را خودت انجام می‌دهی"))
         self.btn_rescan.clicked.connect(self.rescanClicked)
         self.btn_paths.clicked.connect(self.pathsClicked)
+        self.btn_advisor.clicked.connect(self._open_advisor)
         sl.addWidget(self.btn_paths)
+        sl.addWidget(self.btn_advisor)
         sl.addWidget(self.btn_rescan)
 
         # ---------------- Content ----------------
@@ -1543,6 +1550,17 @@ class LibraryPage(QWidget):
             return
         dlg = _LuckDialog(self, candidates, self)
         dlg.exec()
+
+    # ------------------------------------------------------------ Relocation advisor
+    def _open_advisor(self):
+        """Stage-1 relocation advisor (suggestions only — it never touches a
+        file; the user does every move by hand). Opened right here like the
+        other self-contained dialogs."""
+        try:
+            dlg = RelocationAdvisorDialog(self.store, self.window())
+            dlg.exec()
+        except Exception as _exc_dbg:
+            dbg_log(f"_open_advisor failed: {type(_exc_dbg).__name__}")
 
     # ------------------------------------------------------------ Card menu
     def _card_menu(self, item, gpos):
