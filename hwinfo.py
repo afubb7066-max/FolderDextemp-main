@@ -239,6 +239,36 @@ def seek_penalty(path) -> "bool | None":
         return None
 
 
+def seek_penalty_fresh(path) -> "bool | None":
+    """Advisor-grade probe: bypass the cache and ask the drive again.
+
+    seek_penalty() caches per drive letter for the whole session, and the
+    persisted kinds are reloaded from config at boot — right for stable
+    worker counts, wrong for the relocation advisor: a re-plugged external
+    drive may carry a different letter today, so the cached/persisted
+    answer could describe the drive that had that letter *before*. This
+    probe asks the drive once, refreshes the cache on success and falls
+    back to the cached answer only when the drive does not answer.
+    Non-Windows keys are st_dev-based (stable across re-plugs), so
+    seek_penalty() itself is already fresh there.
+    """
+    try:
+        if os.name != "nt":
+            return seek_penalty(path)
+        drv = os.path.splitdrive(os.path.abspath(str(path)))[0].rstrip("\\/")
+        if len(drv) != 2 or not drv.endswith(":"):
+            return None                          # UNC/odd path -> unknown
+        key = "w:" + drv.lower()
+        fresh = _win_seek_penalty(drv)
+        if fresh is not None:
+            _SEEK_CACHE[key] = fresh
+            return fresh
+        return _SEEK_CACHE.get(key)
+    except Exception as _exc_dbg:
+        dbg_log(f"seek_penalty_fresh failed: {type(_exc_dbg).__name__}")
+        return None
+
+
 def any_rotational(paths) -> bool:
     """True if at least one path sits on a spinning disk; unknowns get no vote."""
     for p in paths:

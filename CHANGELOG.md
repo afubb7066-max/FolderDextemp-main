@@ -41,6 +41,12 @@ section; after publication every fix gets its own version number
   in-progress counts
 - Smooth display on large libraries — cards are prepared before they are
   shown and performance modes follow the disk type (SSD or HDD)
+- The relocation advisor (suggestions only) — the 🧭 sidebar button shows
+  where every known category lives, asks four quick questions per category
+  (replaceability, speed, usage, external-program dependency) and suggests
+  SSD/HDD moves or a backup copy with a written reason for each; it never
+  moves, copies or deletes a file, "yes/unsure" dependency answers veto any
+  move, and the advisor states out loud that moving is not a backup
 
 ### Fixed
 
