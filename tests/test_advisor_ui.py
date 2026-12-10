@@ -7,9 +7,9 @@
 
 The dialog must CONSTRUCT with and without registered roots, auto-persist
 survey answers, and render suggestions without touching anything. The disk
-type probe is faked (HDD for the "فیلم" root, SSD for the "AI Models" one)
-so no real drive matters. Needs PySide6 (skipped automatically where Qt is
-not installed) and runs fully offscreen.
+type probe is faked (HDD for the first root, SSD for the second) so no real
+drive matters. Needs PySide6 (skipped automatically where Qt is not
+installed) and runs fully offscreen.
 """
 
 from __future__ import annotations
