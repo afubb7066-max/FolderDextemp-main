@@ -1889,6 +1889,22 @@ class Store:
             self.config["disk_kinds"] = kinds
             self.save_config()
 
+    # ---- Relocation advisor (stage 1: read-only suggestions) ----
+    def advisor_profiles(self) -> dict:
+        """Per-category answers of the relocation advisor, {cat: {...}}."""
+        d = self.config.get("advisor_profiles")
+        return d if isinstance(d, dict) else {}
+
+    def set_advisor_profiles(self, profs: dict):
+        """Replace the advisor answers wholesale (the dialog always sends the
+        full set); non-dict entries are dropped so the config stays clean."""
+        clean = {}
+        for k, v in (profs or {}).items():
+            if isinstance(k, str) and k.strip() and isinstance(v, dict):
+                clean[k] = v
+        self.config["advisor_profiles"] = clean
+        self.save_config()
+
     @property
     def compute_durations(self) -> bool:
         return bool(self.config.get("compute_durations", True))
