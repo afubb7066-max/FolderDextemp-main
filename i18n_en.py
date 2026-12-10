@@ -543,6 +543,7 @@ EN = {
     "مانده: {0} مورد": "Remaining: {0} items",
     "همه‌ی مواردِ گمشده از کتابخانه حذف شدند ✔": "All missing items were removed from the library ✔",
     "مسیرِ تازه‌ی «{0}» کجاست؟": "Where is the new path of “{0}”?",
+    "فایلِ تازه‌ی «{0}» کجاست؟": "Where is the new file “{0}”?",
     "انتقال انجام نشد — در مسیرِ مقصد از قبل اطلاعاتی هست.": "Move was not completed — the destination already has data.",
 
     # Translations for the default-app picker, progress logging and cleanup sections
@@ -649,4 +650,122 @@ EN = {
         ("These sensitive parts of the backup were NOT imported (security):\n{0}\n\n"
          "Everything else (database, watch state, covers) imported completely; "
          "you can re-define these items in Settings later."),
+    # ---- stage-1 relocation advisor (suggestions only — it never moves files) ----
+    "🧭 پیشنهاد انتقال": "🧭 Move suggestions",
+    "فقط پیشنهاد می‌دهد — هیچ فایلی جابه‌جا نمی‌شود؛ انتقال را خودت انجام می‌دهی":
+        "Suggests only — no file is ever moved; the moving stays in your hands",
+    "🧭 پیشنهاد جابه‌جایی — فقط مشاوره": "🧭 Relocation advisor — advice only",
+    ("این پنجره هیچ فایلی را جابه‌جا، کپی یا حذف نمی‌کند — فقط پیشنهاد می‌دهد و "
+     "انتقال با خودت است. یادت باشد انتقال، پشتیبان‌گیری نیست؛ برای فایل‌های "
+     "بی‌جایگزین یک نسخه‌ی پشتیبان جدا داشته باش."):
+        ("This window never moves, copies or deletes any file — it only "
+         "suggests, and the moving stays in your hands. Remember: moving is "
+         "NOT a backup; keep a separate backup copy of irreplaceable files."),
+    "دسته‌ها و محل فعلی‌شان": "Categories and where they live now",
+    "هنوز هیچ روت (پوشه‌ی اصلی) ثبت نشده — اول از «⚙ تنظیمات» پوشه‌ها را اضافه کن.":
+        "No root folder is registered yet — add your folders in “⚙ Settings” first.",
+    "پرسش‌نامه‌ی «{0}»": "Survey for “{0}”",
+    "۱. اگر پاک شود، دوباره می‌شود تهیه‌اش کرد؟": "1. If it were lost, could you get it back?",
+    "بی‌جایگزین است": "Irreplaceable",
+    "سخت، ولی شدنی است": "Hard, but possible",
+    "راحت دوباره دانلود/تهیه می‌شود": "Easy to re-download / re-obtain",
+    "۲. سرعت چقدر برایت مهم است؟": "2. How much does speed matter to you?",
+    "بالا": "High",
+    "معمولی": "Normal",
+    "مهم نیست": "Don't care",
+    "۳. چقدر پرکاربرد است؟": "3. How often do you use it?",
+    "پرکاربرد": "Frequent",
+    "گاهی": "Sometimes",
+    "آرشیو — به‌ندرت": "Archive — rarely",
+    "۴. برنامه‌ی دیگری به مسیرش وابسته است؟ (Steam، Ollama، تورنتِ سیدر…)":
+        "4. Does another program depend on this path? (Steam, Ollama, a seeding torrent client…)",
+    "بله — وابسته است": "Yes — it depends on it",
+    "خیر": "No",
+    "مطمئن نیستم": "Not sure",
+    "درایوهای شناخته‌شده (فقط روت‌های ثبت‌شده در برنامه)":
+        "Known drives (only roots registered in the app)",
+    "درایو": "Drive",
+    "نوع دیسک": "Disk type",
+    "جا خالی": "Free",
+    "ظرفیت": "Capacity",
+    "خودکار (تشخیص برنامه)": "Auto (the app detects)",
+    "هارد مکانیکی": "Mechanical (HDD)",
+    "SSD": "SSD",
+    "ناشناخته": "Unknown",
+    "نامشخص": "Unknown",
+    "—": "—",
+    "🔍 نمایش پیشنهادها": "🔍 Show suggestions",
+    "دکمه‌ی «نمایش پیشنهادها» را بزن — اینجا هر پیشنهاد با دلیلش نوشته می‌شود.":
+        "Press “🔍 Show suggestions” — every suggestion appears here with its reason.",
+    "چیزی برای پیشنهاد پیدا نشد — اول از «⚙ تنظیمات» چند روت اضافه کن.":
+        "Nothing to suggest yet — add some roots in “⚙ Settings” first.",
+    # relocation advisor reasons (the engine returns the template; the dialog
+    # fills the {0}… placeholders and shapes the digits)
+    ("«{0}»: گفتی برنامه‌ی دیگری (مثل Steam یا Ollama یا تورنتِ سیدر) به مسیرش "
+     "وابسته است — با جابه‌جایی از کار می‌افتد. هیچ پیشنهاد جابه‌جایی داده نمی‌شود."):
+        ("“{0}”: you said another program (Steam, Ollama, a seeding torrent "
+         "client…) depends on this path — moving it breaks that program. No "
+         "move is suggested."),
+    ("«{0}»: مطمئن نیستی برنامه‌ی دیگری به مسیر وابسته است یا نه — برای "
+     "اطمینان، هیچ پیشنهاد جابه‌جایی داده نمی‌شود. اگر مطمئن شدی وابسته نیست، "
+     "پاسخ سؤال ۴ را در پرسش‌نامه عوض کن."):
+        ("“{0}”: you are not sure whether another program depends on this "
+         "path — to stay safe, no move is suggested. If you confirm nothing "
+         "depends on it, change the answer to question 4."),
+    ("«{0}»: نوع دیسکِ {1} تشخیص داده نشد (درایو خارجی یا خاموش؟). در جدول "
+     "درایوها پایینِ همین پنجره نوعش را دستی مشخص کن تا پیشنهاد دقیق شود."):
+        ("“{0}”: the disk type of {1} could not be detected (an external or "
+         "offline drive?). Set its type by hand in the drive table below so "
+         "the advice becomes precise."),
+    "«{0}»: فعلاً جابه‌جاییِ لازم نداری — همین‌جا مشکلی نیست.":
+        "“{0}”: no move needed right now — it is fine where it is.",
+    "«{0}» روی {1} (SSD) است — برای همین کاربرد، جای بهتری در کار نیست.":
+        "“{0}” lives on {1} (SSD) — there is no better place for this use.",
+    "«{0}» روی {1} (هارد مکانیکی) است و برای کاربردِ آرشیوی درست همین‌جاست.":
+        "“{0}” lives on {1} (mechanical drive) — exactly right for archive use.",
+    ("«{0}» روی {1} (هارد مکانیکی) است و پرکاربرد است — انتقالش به {2} "
+     "(SSD، {3} جا خالی) سرعت بازکردن فایل‌ها را بالا می‌برد. جابه‌جایی با خودت است."):
+        ("“{0}” lives on {1} (mechanical drive) and is in frequent use — "
+         "moving it to {2} (SSD, {3} free) would speed up opening its "
+         "files. The move itself stays with you."),
+    ("«{0}» (مدل هوش مصنوعی) روی {1} (هارد مکانیکی) است — انتقال به {2} "
+     "(SSD، {3} جا خالی) زمانِ لودِ مدل را حسابی کم می‌کند."):
+        ("“{0}” (an AI model) lives on {1} (mechanical drive) — moving it "
+         "to {2} (SSD, {3} free) cuts the model loading time a lot."),
+    ("«{0}» روی {1} (SSD) است ولی آرشیوی است — انتقال به {2} (هارد مکانیکی، "
+     "{3} جا خالی) فضای SSD را برای کارهای سریع آزاد می‌کند."):
+        ("“{0}” lives on {1} (SSD) but is archive material — moving it to "
+         "{2} (mechanical drive, {3} free) frees the SSD for fast work."),
+    ("«{0}» بهتر است روی SSD باشد، ولی هیچ SSD با فضای خالیِ کافی "
+     "شناخته نشده (کفِ ایمنی: ۱۵٪ درایو خالی بماند). اول فضای SSD را "
+     "خالی کن یا درایو را در «⚙ تنظیمات» اضافه کن، بعد دوباره چک کن."):
+        ("“{0}” belongs on an SSD, but no SSD with enough free space is "
+         "known to the app (safety floor: 15% of the drive stays free). "
+         "Free up SSD space or register the drive in “⚙ Settings”, then "
+         "check again."),
+    ("«{0}» آرشیوی است ولی هارد مکانیکیِ شناخته‌شده‌ای به برنامه معرفی "
+     "نشده — فعلاً همین‌جا مشکلی نیست."):
+        ("“{0}” is archive material but no mechanical drive is known to "
+         "the app — it is fine where it is for now."),
+    ("«{0}» فقط روی {1} دیده می‌شود — برای فایل‌های خانوادگی/بی‌جایگزین یک "
+     "نسخه‌ی کامل روی دیسکِ فیزیکیِ دیگری ({2}) کپی کن. توجه: انتقال، "
+     "پشتیبان‌گیری نیست؛ کپیِ دوم روی دیسکِ دیگر لازم است."):
+        ("“{0}” is only on {1} — for family/irreplaceable files, keep a "
+         "full copy on another physical disk ({2}). Note: moving is NOT a "
+         "backup; a second copy on another disk is what counts."),
+    ("«{0}» فقط روی {1} است و درایو دیگری هم به برنامه معرفی "
+     "نشده — مقصدِ نسخه‌ی پشتیبان را در «⚙ تنظیمات» به‌عنوان روت "
+     "اضافه کن تا اینجا دیده شود."):
+        ("“{0}” lives only on {1} and no other drive is registered — add "
+         "the backup destination as a root in “⚙ Settings” so it shows up "
+         "here."),
+    ("«{0}» روی چند درایو ({1}) دیده می‌شود — فقط مطمئن شو این‌ها واقعاً "
+     "دو دیسکِ فیزیکیِ جداست؛ دو پارتیشنِ یک هارد، پشتیبان حساب نمی‌شود."):
+        ("“{0}” shows up on several drives ({1}) — just make sure they are "
+         "physically separate disks; two partitions of one drive do not "
+         "count as a backup."),
+    ("قبل از هر جابه‌جایی برای «{0}» یک نسخه‌ی پشتیبان واقعی بگیر — "
+     "گفتی این دسته بی‌جایگزین است."):
+        ("Before any move, take a real backup of “{0}” — you marked this "
+         "category as irreplaceable."),
 }
