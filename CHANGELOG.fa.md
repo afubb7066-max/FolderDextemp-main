@@ -5,7 +5,7 @@
 شماره‌گذاری مطابق [Semantic Versioning](https://semver.org/lang/fa/) است.
 
 **English:** [CHANGELOG.md](CHANGELOG.md)
-**مخزن رسمی:** ohammadjafari-dev/FolderDex](https://github.com/mohammadjafari-dev/FolderDex)
+**مخزن رسمی:** [mohammadjafari-dev/FolderDex](https://github.com/mohammadjafari-dev/FolderDex)
 
 ## [1.0.0] - 2026-11-18
 

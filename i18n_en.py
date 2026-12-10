@@ -543,7 +543,6 @@ EN = {
     "مانده: {0} مورد": "Remaining: {0} items",
     "همه‌ی مواردِ گمشده از کتابخانه حذف شدند ✔": "All missing items were removed from the library ✔",
     "مسیرِ تازه‌ی «{0}» کجاست؟": "Where is the new path of “{0}”?",
-    "فایلِ تازه‌ی «{0}» کجاست؟": "Where is the new file “{0}”?",
     "انتقال انجام نشد — در مسیرِ مقصد از قبل اطلاعاتی هست.": "Move was not completed — the destination already has data.",
 
     # Translations for the default-app picker, progress logging and cleanup sections
