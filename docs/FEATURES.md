@@ -146,6 +146,13 @@ Language: [English](FEATURES.md) · [فارسی](FEATURES.fa.md)
   players), never written; in a read-only app folder the thumbnail cache falls
   back to `%TEMP%\FolderDex-cache`; works well on external drives
 - SQLite (WAL) storage with automatic migration from the old JSON format
+- Relocation advisor (suggestions only): the 🧭 sidebar button shows where
+  every known category lives, asks four quick questions per category
+  (replaceability, speed, usage, external-program dependency) and suggests
+  SSD/HDD moves or a backup copy with a written reason for each — it never
+  moves, copies or deletes a file; "yes/unsure" dependency answers veto any
+  move, undetectable disk types are asked from the user instead of guessed,
+  and the advisor states out loud that moving is not a backup
 - Debug and error logs (`folderdex-debug.log` / `folderdex-error.log`), the
   launcher log (`folderdex-launcher.log`) and the diag report
   (`folderdex-diag.log`) next to the app
