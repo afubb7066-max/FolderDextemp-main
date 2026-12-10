@@ -649,4 +649,116 @@ EN = {
         ("These sensitive parts of the backup were NOT imported (security):\n{0}\n\n"
          "Everything else (database, watch state, covers) imported completely; "
          "you can re-define these items in Settings later."),
+    # ---- relocation advisor (stage 1: read-only suggestions) ----
+    "✓ همین‌جا درست است": "✓ Right where it is",
+    "→ ببر به {0}": "→ Move to {0}",
+    "⚠ جابه‌جا نشود": "⚠ Do not move",
+    "⚠ جای کافی نیست": "⚠ Not enough space",
+    "• روی چند درایو است": "• Spread over several drives",
+    "⚠ مسیر در دسترس نیست": "⚠ Path not reachable",
+    "درایو {0}": "Drive {0}",
+    ("این دسته به برنامه‌ی دیگری وابسته است (بازیِ نصب‌شده، مدل‌های Ollama/ComfyUI، تورنتِ در حال اشتراک‌گذاری و…) — "
+     "بعد از جابه‌جایی ممکن است از کار بیفتد. جابه‌جا نکن؛ یا اگر مطمئنی، همین‌جا «نه» را انتخاب کن."):
+        ("This category depends on another program (an installed game, Ollama/ComfyUI "
+         "models, a seeding torrent, …) — it may break after a move. Don't move it; "
+         "or if you are sure, pick “No” here."),
+    "نوع و فضای درایو فعلی خوانده نشد — «به‌روزرسانی نقشه» را بزن.":
+        "Could not read the current drive's type or space — hit “Refresh map”.",
+    "جابه‌جایی پشتیبان نیست — برای داده‌ی جایگزین‌ناپذیر، دو نسخه روی دو دیسک فیزیکیِ جدا نگه دار.":
+        "Moving is not a backup — for irreplaceable data keep two copies on two separate physical disks.",
+    "مسیرِ «{0}» الان در دسترس نیست (درایو وصل نیست؟) — وصلش کن و «به‌روزرسانی نقشه» را بزن.":
+        "“{0}” is not reachable right now (drive unplugged?) — connect it and hit “Refresh map”.",
+    "این دسته روی چند درایو پخش است ({0}) — اول بخش‌هایش را یک‌جا کن تا مشاور بتواند دقیق پیشنهاد بدهد.":
+        ("This category is spread over several drives ({0}) — gather its parts in one "
+         "place first, so the advisor can judge it precisely."),
+    "روی SSD است — سرعتِ لازم برای این دسته تامین است.":
+        "Already on an SSD — the speed this category needs is covered.",
+    "سرعت برای این دسته مهم است — روی SSD بارگذاری و اجرا محسوس‌تر سریع است.":
+        "Speed matters for this category — on an SSD, loading and launching feel noticeably faster.",
+    "روی دیسک مکانیکی است؛ برای این دسته کافی است.":
+        "On a spinning disk — good enough for this category.",
+    "مهم نیست کجا باشد — همین‌جا خوب است.":
+        "Location doesn't matter here — right where it is is fine.",
+    "نوع درایو فعلی تشخیص داده نشد؛ این پیشنهاد فقط از روی پاسخ‌های تو است.":
+        "The current drive's type could not be detected; this suggestion is based on your answers only.",
+    "SSD‌ای روی این سیستم پیدا نشد؛ همین‌جا بماند.":
+        "No SSD found on this system; keep it where it is.",
+    ("فضای خالیِ این SSD کم است ({0} از {1}) — با جابه‌جا کردن دسته‌های آرشیوی یا "
+     "کم‌استفاده می‌توانی جا آزاد کنی."):
+        ("This SSD is running low ({0} of {1} free) — moving archive or low-usage "
+         "categories out frees space."),
+    "نوع درایو فعلی تشخیص داده نشد؛ تا وقتی مشخص نیست، همین‌جا بماند.":
+        "The current drive's type is unknown; keep it where it is until that is clear.",
+    ("SSD‌ای با جای کافی پیدا نشد — لازم حدود {0} (با {1}٪ حاشیه)، بیشترین خالیِ SSDها "
+     "{2}."):
+        ("No SSD with enough space — need about {0} (plus a {1}% margin); "
+         "the emptiest SSD has {2}."),
+    "حجمش حدود {0} است — جابه‌جایی سود محسوسی برای SSD ندارد.":
+        "Its size is about {0} — moving it gains the SSD nothing noticeable.",
+    "به سرعت SSD نیاز ندارد — بردنش به دیسک مکانیکی حدود {0} از SSD آزاد می‌کند.":
+        "It doesn't need SSD speed — moving it to a spinning disk frees about {0} on the SSD.",
+    "دیسک مکانیکی‌ای پیدا نشد؛ همین‌جا بماند.":
+        "No spinning disk found; keep it where it is.",
+    "این دسته به سرعت SSD نیاز ندارد — بردنش به دیسک مکانیکی حدود {0} از SSD آزاد می‌کند.":
+        "This category doesn't need SSD speed — moving it to a spinning disk frees about {0} on the SSD.",
+    "دیسک مکانیکی‌ای با جای کافی پیدا نشد — لازم حدود {0}، بیشترین خالی {1}.":
+        "No spinning disk with enough space — need about {0}; the emptiest has {1}.",
+    "🧭 مشاور جابه‌جایی": "🧭 Relocation advisor",
+    ("این پنجره فقط می‌خواند و پیشنهاد می‌دهد — هیچ فایلی جابه‌جا یا حذف نمی‌شود. اگر پیشنهاد داد، خودت پوشه را جابه‌جا می‌کنی و بعد با "
+     "«📍 مکان تازه را ثبت کن» مسیرِ تازه را معرفی می‌کنی؛ وضعیت تماشا و اطلاعاتِ عنوان‌ها حفظ می‌شود."):
+        ("This window only reads and suggests — no file is moved or deleted. If it suggests a move, you move the folder "
+         "yourself and then use “📍 Register new location” to introduce its new place; watch state and title info survive that."),
+    "📍 مکان تازه را ثبت کن": "📍 Register new location",
+    ("بعد از اینکه خودت پوشه را جابه‌جا کردی، مکان تازه‌اش را انتخاب کن تا مسیرِ همین ریشه به‌روز شود — هیچ فایلی جابه‌جا نمی‌شود"):
+        ("After you have moved the folder yourself, pick its new place — the recorded path of this root is updated; "
+         "no file is touched"),
+    "پوشه‌ی تازه‌ی «{0}» را انتخاب کن": "Pick the new folder for “{0}”",
+    "این مسیر پیدا نشد.": "This path was not found.",
+    "این مسیر پوشه نیست.": "This path is not a folder.",
+    "این همان مسیرِ قبلی است — چیزی عوض نشد.": "This is the old path itself — nothing changed.",
+    ("این مسیر قبلاً برای یک ریشه‌ی دیگر ثبت شده — یک پوشه نمی‌تواند دو ریشه باشد."):
+        "This path is already registered for another root — one folder cannot be two roots.",
+    ("پوشه‌ی انتخاب‌شده خالی است — مطمئنی همان پوشه‌ی جابه‌جا شده را انتخاب کرده‌ای؟"):
+        "The picked folder is empty — are you sure it is the folder you moved?",
+    ("پوشه‌ی تازه داخل پوشه‌ی قبلی است (یا برعکس) — عنوان‌هایی که بیرونِ آن بمانند از کتابخانه می‌افتند."):
+        ("The new folder is inside the old one (or the other way around) — titles left outside it will drop "
+         "out of the library."),
+    ("این ریشه در تنظیمات پیدا نشد — «⚙ تنظیمات» را باز کن و مسیر را همان‌جا عوض کن."):
+        "This root was not found in the settings — open “⚙ Settings” and change the path there.",
+    ("ثبت شد: «{0}» → «{1}»\nبعد از بستن این پنجره، کتابخانه برای شناختنِ مکان تازه دوباره اسکن می‌شود."):
+        ("Registered: “{0}” → “{1}”\nOnce you close this window, the library is rescanned to learn the new place."),
+    "🔁 به‌روزرسانی نقشه": "🔁 Refresh map",
+    "درایوها، فضای خالی و نوع دیسک‌ها را دوباره می‌خواند":
+        "Re-reads drives, free space and disk types",
+    "📂 باز کردن مقصد پیشنهادی": "📂 Open suggested target",
+    "اگر پاک شود چه می‌شود؟": "If it's lost, what then?",
+    "سرعت چقدر مهم است؟": "How much does speed matter?",
+    "چند وقت یک‌بار استفاده می‌شود؟": "How often is it used?",
+    "برنامه‌ی دیگری به مسیرش وابسته است؟": "Does another program depend on its path?",
+    "هنوز مسیری ثبت نشده — از «⚙ تنظیمات» یک مسیر اضافه کن.":
+        "No paths yet — add one from “⚙ Settings”.",
+    "برای دیدن حجم‌ها و تعداد عنوان‌ها، اول «🔄 اسکن مجدد» را بزن.":
+        "Run “🔄 Rescan” first to see sizes and title counts.",
+    "📂 باز کردن": "📂 Open",
+    "نوع نامشخص": "Unknown type",
+    "⚠ {0} — مسیر در دسترس نیست (درایو وصل نیست؟)":
+        "⚠ {0} — path not reachable (drive unplugged?)",
+    "جایگزین‌ناپذیر": "Irreplaceable",
+    "دانلود دوباره‌اش سخت است": "Hard to re-download",
+    "دانلود دوباره‌اش آسان است": "Easy to re-download",
+    "خیلی مهم است": "Very important",
+    "معمولی": "Normal",
+    "مهم نیست": "Doesn't matter",
+    "زیاد": "Often",
+    "گاهی": "Sometimes",
+    "تقریباً آرشیو": "Almost archived",
+    "نه": "No",
+    "بله": "Yes",
+    "نمی‌دانم": "Not sure",
+    "دیسک مکانیکی (HDD)": "Spinning disk (HDD)",
+    "{0} ({1})": "{0} ({1})",
+    ("بر اساس نوع دیسک‌ها (SSD/HDD) و جواب‌هایی که درباره‌ی هر دسته می‌دهی، پیشنهاد می‌دهد چه چیزی کجا بهتر است — خود برنامه هیچ "
+     "فایلی را جابه‌جا نمی‌کند"):
+        ("Based on the drive types (SSD/HDD) and your per-category answers, suggests what belongs where — "
+         "the app itself never moves a file"),
 }
