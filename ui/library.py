@@ -341,6 +341,7 @@ class LibraryPage(QWidget):
     rescanClicked = Signal()
     # HTML export removed — its button and signal went too
     pathsClicked = Signal()
+    advisorClicked = Signal()
     editRequested = Signal(object)
     favChanged = Signal(object)
     manageCatsClicked = Signal()
@@ -514,11 +515,18 @@ class LibraryPage(QWidget):
 
         self.btn_rescan = QPushButton(T("🔄 اسکن مجدد"))
         self.btn_paths = QPushButton(T("⚙ تنظیمات"))
+        self.btn_advisor = QPushButton(T("🧭 مشاور جابه‌جایی"))
         self.btn_paths.setObjectName("PrimaryBtn")
         self.btn_paths.setToolTip(T("مسیرها، دسته‌ها، پوسته، پخش‌کننده و تنظیمات کش"))
+        self.btn_advisor.setToolTip(
+            T("بر اساس نوع دیسک‌ها (SSD/HDD) و جواب‌هایی که درباره‌ی هر دسته "
+              "می‌دهی، پیشنهاد می‌دهد چه چیزی کجا بهتر است — خود برنامه هیچ "
+              "فایلی را جابه‌جا نمی‌کند"))
         self.btn_rescan.clicked.connect(self.rescanClicked)
         self.btn_paths.clicked.connect(self.pathsClicked)
+        self.btn_advisor.clicked.connect(self.advisorClicked)
         sl.addWidget(self.btn_paths)
+        sl.addWidget(self.btn_advisor)
         sl.addWidget(self.btn_rescan)
 
         # ---------------- Content ----------------
