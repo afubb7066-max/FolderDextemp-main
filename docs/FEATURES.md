@@ -151,24 +151,39 @@ Language: [English](FEATURES.md) · [فارسی](FEATURES.fa.md)
   (`folderdex-diag.log`) next to the app
 - Run from source with Python 3.11–3.13 (`run.bat` / `debug.bat` / `diag.bat`;
   the scripts accept 3.11+, newer versions are untested)
-- Relocation advisor (read-only): from the drive types (SSD/HDD), free space
-  and four answers per category (replaceability, speed importance, usage
-  frequency, dependency on another program) it suggests where each category
-  belongs — with the reasoning spelled out; no file is ever moved by the app.
-  The result is a graphical "Suggested plan" that places every category
-  together: moves are placed sequentially, each seeing the space the earlier
-  plan steps consumed and freed, the plan panel groups everything by target
-  drive (one bar per involved drive drawn as it will look after the plan,
-  gold = the categories landing there), and when nothing fits it says
-  honestly about how much more free space is needed on which drive; a
-  category spread over several drives gets one consolidation target ("all
-  files belong on drive Y") instead of a dead-end warning
-- After you move a folder yourself, "📍 Register new location" re-points the
-  category's root from inside the advisor; watch state and title info survive,
-  and the library rescans to learn the new place
-- Guards: categories another program depends on only get a warning, the
-  suggested target keeps its headroom free, and an empty or nested folder
-  pick asks for confirmation before anything is recorded
+- Relocation advisor (read-only): a three-page 🧭 dialog that answers one
+  whole-library question — "if every category were laid out from scratch,
+  where would it belong, and what does it take to get there?"  Page 1 holds
+  the compact per-category answers (replaceability, speed importance, usage
+  frequency, dependency on another program, plus an optional "must be on
+  this drive" pin that outranks the automatic rules) and a per-disk
+  settings sheet: partitions of one physical disk are shown together, each
+  with its kind (NVMe / SATA SSD / HDD / unknown — probed live, never from
+  a persisted cache, and manually correctable), the Windows-disk flag
+  (partitions sharing the system disk follow the same rule), "use for the
+  library", "not sure about its health", and the reserve percent (SSD 15% /
+  HDD 5% by default). The result page shows the best FINAL arrangement:
+  per-drive cards with the space accounting (free now, free after the
+  outgoing, what must arrive net of what is already there, final free and
+  its distance to the reserve), a from→to list, and the suggested manual
+  carrying order simulated against the real free space — at every step only
+  what fits is carried, two categories can swap between almost-full drives,
+  and a deadlock names the temporary space it needs ("the layout is
+  achievable" and "carrying it out wants temporary space" are two separate
+  messages). Only titles that fit on NO eligible drive count into the
+  deficit — each byte exactly once, with the blocking rule named — and a
+  category that fits whole on no drive splits at title level across the
+  fewest drives. No file is ever moved by the app.
+- After you move a folder yourself, "📍 Register new location" on the
+  result page re-points a fully-moved root, adds a NEW root for the same
+  category when only part of it moved, and carries the moved titles' info
+  (watch state, rating, cover) to the new path; the library rescans to
+  learn the new place
+- Guards: categories another program depends on stay put with the reason
+  shown, irreplaceable / hard-to-re-download data never lands on a drive
+  the user marked suspect, a drive switched off for the library receives
+  nothing, and an empty or nested folder pick asks for confirmation before
+  anything is recorded
 
 ## Legacy names & compatibility
 
