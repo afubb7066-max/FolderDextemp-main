@@ -3,16 +3,18 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 Mohammad Jafari
 
-"""Relocation advisor dialog (stage 1 — read-only, graphical report).
+"""Relocation advisor dialog (stage 1 — read-only, graphical plan).
 
-Renders the current category map, the four per-category questions and the
-resulting suggestions as a graphical report:
+Renders the whole-library relocation PLAN the advisor computes:
 
-  · a top "overall report" panel — one sentence per suggested move ("all
-    files of category X belong on drive Y (SSD)") plus colored counters,
-  · per category a colored verdict chip, a source→target drive flow row
-    and themed usage bars (the gold segment marks where this category
-    sits now / will sit after the move).
+  · a top "📊 suggested plan" panel — colored counters, the free space
+    still missing ("about X more is needed on drive Y") and the plan
+    grouped by target drive: one bar per involved drive drawn as it will
+    look AFTER the plan (the gold segment = the categories that land
+    there) plus one plain line per move ("category X lands here"),
+  · per category a colored verdict chip, a source→target drive flow row,
+    the reasons and the four questions — every answer change re-plans
+    live.
 
 All the actual reasoning lives in advisor.py; this module is only the Qt
 skin around it. No file operation happens here — the "open folder" buttons
@@ -120,8 +122,9 @@ class AdvisorDialog(QDialog):
     """Read-only relocation advisor.
 
     Layout per category: the current map (root, drive + kind, titles, size),
-    the graphical verdict (chip, drive flow, usage bars, reasons) and the
-    four questions — every answer change re-analyzes live. Answers are
+    the graphical verdict (chip, drive flow, reasons) and the four
+    questions — every answer change re-plans the whole library live. The
+    drive-space picture lives once, in the plan panel up top. Answers are
     saved into the config so the advisor remembers them.
     """
 
@@ -148,7 +151,9 @@ class AdvisorDialog(QDialog):
             "این پنجره فقط می‌خواند و پیشنهاد می‌دهد — هیچ فایلی جابه‌جا یا حذف "
             "نمی‌شود. اگر پیشنهاد داد، خودت پوشه را جابه‌جا می‌کنی و بعد با "
             "«📍 مکان تازه را ثبت کن» مسیرِ تازه را معرفی می‌کنی؛ وضعیت تماشا و "
-            "اطلاعاتِ عنوان‌ها حفظ می‌شود."))
+            "اطلاعاتِ عنوان‌ها حفظ می‌شود. «برنامه‌ی پیشنهادی» همه‌ی دسته‌ها را "
+            "با هم می‌چیند — می‌گوید هر دسته کجا بهتر است و اگر جا نشود، چند "
+            "فضای خالیِ بیشتر لازم است."))
         self.rescan_needed = False   # a hand-done move was registered
         intro.setWordWrap(True)
         lay.addWidget(intro)
@@ -226,8 +231,8 @@ class AdvisorDialog(QDialog):
             self._vbox.addStretch(1)
             return
 
-        # the overall report panel — filled by _apply after every change
-        self._summary = QGroupBox(T("📊 گزارش کل"))
+        # the suggested-plan panel — filled by _apply after every change
+        self._summary = QGroupBox(T("📊 برنامه‌ی پیشنهادی"))
         self._summary_lay = QVBoxLayout(self._summary)
         self._summary_lay.setContentsMargins(10, 6, 10, 10)
         self._summary_lay.setSpacing(6)
@@ -279,7 +284,7 @@ class AdvisorDialog(QDialog):
             h.addWidget(btn_moved)
             v.addLayout(h)
 
-        # graphical verdict: colored chip + drive flow + usage bars + reasons
+        # graphical verdict: colored chip + drive flow + reasons
         chip = QLabel()
         chip.setWordWrap(False)
         v.addWidget(chip)
@@ -289,11 +294,6 @@ class AdvisorDialog(QDialog):
         flow.setSpacing(8)
         flow_host.setVisible(False)
         v.addWidget(flow_host)
-        bars_host = QWidget()
-        bars_lay = QVBoxLayout(bars_host)
-        bars_lay.setContentsMargins(0, 0, 0, 0)
-        bars_lay.setSpacing(4)
-        v.addWidget(bars_host)
         reason = QLabel()
         reason.setWordWrap(True)
         v.addWidget(reason)
@@ -303,8 +303,6 @@ class AdvisorDialog(QDialog):
         btn_target.clicked.connect(lambda _c=False, c=cat: self._open_target(c))
         v.addWidget(btn_target)
         entry.update({"chip": chip, "flow_host": flow_host, "flow": flow,
-                      "bars_host": bars_host, "bars_lay": bars_lay,
-                      "src_bars": [], "tgt_bar": None,
                       "reason": reason, "btn_target": btn_target})
 
         # the four questions in a 2x2 grid (below the verdict)
@@ -352,8 +350,8 @@ class AdvisorDialog(QDialog):
         return T("{0} ({1})").format(adv.drive_label(key), kind)
 
     def _apply(self, *_a):
-        """Collect answers -> save them -> analyze -> draw the graphical
-        verdicts + the overall report. Pure math on the cached map, so it
+        """Collect answers -> save them -> plan -> draw the graphical
+        verdicts + the suggested plan. Pure math on the cached map, so it
         can run on every combo change."""
         profiles = {}
         for cat, entry in self._rows.items():
@@ -366,18 +364,18 @@ class AdvisorDialog(QDialog):
         except Exception:
             pass
         rows = [r for entry in self._rows.values() for r in entry["rows"]]
-        advices = adv.analyze(rows, self._drives, profiles)
+        advices, report = adv.plan(rows, self._drives, profiles)
         for a in advices:
             entry = self._rows.get(a.category)
             if entry is None:
                 continue
             self._render_verdict(entry, a)
-        self._set_summary(advices)
+        self._set_summary(advices, report)
 
     def _render_verdict(self, entry, a):
         """One category's graphical verdict: chip color, source→target flow
-        row, one usage bar per involved drive (gold segment = this
-        category), reasons and the open-target button."""
+        row, reasons and the open-target button. The drive-space picture
+        lives once, in the plan panel up top."""
         chip = entry["chip"]
         chip.setText(a.chip)
         chip.setObjectName(_KIND_CHIP.get(a.kind, "AdvChipWarn"))
@@ -391,17 +389,9 @@ class AdvisorDialog(QDialog):
             w = it.widget()
             if w is not None:
                 w.deleteLater()
-        while entry["bars_lay"].count():
-            it = entry["bars_lay"].takeAt(0)
-            w = it.widget()
-            if w is not None:
-                w.deleteLater()
-        entry["src_bars"] = []
-        entry["tgt_bar"] = None
 
         crows = entry["rows"]
         is_move = a.kind == "move"
-        total = sum(r.size for r in crows)
         by_drive: dict = {}
         for r in crows:
             if r.drive:
@@ -425,42 +415,16 @@ class AdvisorDialog(QDialog):
             flow.addStretch(1)
         entry["flow_host"].setVisible(is_move)
 
-        if by_drive and all(r.exists for r in crows):
-            for k, sz in list(by_drive.items())[:_MAX_SOURCE_BARS]:
-                info = self._drives.get(k)
-                if info is None or not info.total:
-                    continue
-                bar = _DriveBar(self._colors)
-                bar.set_data(k, info.total, info.free, sz,
-                             T("خالی: {0} از {1}").format(human_size(info.free),
-                                                          human_size(info.total)),
-                             mark_in_used=True)
-                bar.setToolTip(T("حجمِ این دسته روی این درایو: {0}")
-                               .format(human_size(sz)))
-                entry["bars_lay"].addWidget(bar)
-                entry["src_bars"].append(bar)
-            if is_move:
-                info = self._drives.get(a.target)
-                if info is not None and info.total:
-                    bar = _DriveBar(self._colors)
-                    bar.set_data(a.target, info.total, info.free, total,
-                                 T("خالی: {0} — پس از انتقالِ این دسته: {1}")
-                                 .format(human_size(info.free),
-                                         human_size(max(info.free - total, 0))))
-                    bar.setToolTip(T("حجمِ این دسته روی این درایو: {0}")
-                                   .format(human_size(total)))
-                    entry["bars_lay"].addWidget(bar)
-                    entry["tgt_bar"] = bar
-        entry["bars_host"].setVisible(
-            bool(entry["src_bars"]) or entry["tgt_bar"] is not None)
-
         entry["reason"].setText("\n".join(a.reasons))
         entry["target"] = a.target if is_move else ""
         entry["btn_target"].setVisible(bool(entry["target"]))
 
-    def _set_summary(self, advices):
-        """The overall report: colored counters + one plain sentence per
-        suggested move ("all files of category X belong on drive Y")."""
+    def _set_summary(self, advices, report):
+        """The suggested plan: colored counters, the free space still
+        missing ("about X more is needed on drive Y") and the plan itself
+        grouped by target drive — one bar per involved drive drawn as it
+        looks AFTER the plan (gold = the categories landing there) and one
+        plain line per move ("category X lands here")."""
         lay = self._summary_lay
         while lay.count():
             it = lay.takeAt(0)
@@ -486,25 +450,67 @@ class AdvisorDialog(QDialog):
             h.addWidget(lbl)
         h.addStretch(1)
         lay.addWidget(stats)
-        for a in advices:
-            if a.kind != "move":
-                continue
-            info = self._drives.get(a.target)
-            kind_txt = {"ssd": "SSD",
-                        "hdd": T("دیسک مکانیکی (HDD)")}.get(
-                info.kind if info else "", T("نوع نامشخص"))
-            line = QLabel("⟶ " + T("همه‌ی فایل‌های دسته «{0}» بهتر است روی "
-                                   "{1} ({2}) قرار بگیرند.")
-                          .format(disp_cat(a.category),
-                                  adv.drive_label(a.target), kind_txt))
-            line.setObjectName("AdvReportLine")
-            line.setWordWrap(True)
-            crows = self._rows.get(a.category, {}).get("rows", [])
-            total = sum(r.size for r in crows)
+
+        if report.deficit > 0:
+            miss = QLabel(T("⚠ برای جا شدنِ همه‌ی دسته‌ها حدود {0} فضای خالیِ "
+                            "بیشتر لازم است.")
+                          .format(human_size(report.deficit)))
+            miss.setWordWrap(True)
+            miss.setObjectName("AdvStatWarn")
+            lay.addWidget(miss)
+            for key in sorted(report.deficit_by_drive):
+                line = QLabel(T("· روی {0} حدود {1} فضای خالیِ بیشتر لازم است.")
+                              .format(adv.drive_label(key),
+                                      human_size(report.deficit_by_drive[key])))
+                line.setWordWrap(True)
+                lay.addWidget(line)
+
+        sizes: dict = {}
+        for entry in self._rows.values():
+            for r in entry["rows"]:
+                sizes[r.category] = sizes.get(r.category, 0) + r.size
+        moves = [a for a in advices if a.kind == "move"]
+        for key in sorted(set(report.incoming) | set(report.freed)):
+            info = self._drives.get(key)
+            inc = report.incoming.get(key, 0)
+            frd = report.freed.get(key, 0)
+            cur = info.free if info is not None else 0
+            total = info.total if info is not None else 0
+            after = max(cur + frd - inc, 0)
+            head = QWidget()
+            hh = QHBoxLayout(head)
+            hh.setContentsMargins(2, 2, 2, 0)
+            hh.setSpacing(8)
+            name = QLabel("🎯 " + self._chip_text(key, info))
+            name.setObjectName("AdvReportLine")
+            hh.addWidget(name, 1)
             if total:
-                line.setToolTip(T("حجمِ این دسته روی این درایو: {0}")
-                                .format(human_size(total)))
-            lay.addWidget(line)
+                stat = QLabel(T("خالی: {0} — پس از طرح: {1}")
+                              .format(human_size(cur), human_size(after)))
+                hh.addWidget(stat)
+            lay.addWidget(head)
+            if total:
+                bar = _DriveBar(self._colors)
+                bar.set_data(key, total, after, inc, mark_in_used=True)
+                if inc:
+                    bar.setToolTip(T("حجمِ دسته‌هایی که به این درایو می‌آیند: {0}")
+                                   .format(human_size(inc)))
+                lay.addWidget(bar)
+            for a in sorted((m for m in moves if m.target == key),
+                            key=lambda m: -sizes.get(m.category, 0)):
+                line = QLabel("⟶ " + T("دسته «{0}» ({1}) اینجا جای می‌گیرد.")
+                              .format(disp_cat(a.category),
+                                      human_size(sizes.get(a.category, 0))))
+                line.setObjectName("AdvReportLine")
+                line.setWordWrap(True)
+                line.setToolTip(T("حجمِ این دسته: {0}")
+                                .format(human_size(sizes.get(a.category, 0))))
+                lay.addWidget(line)
+            if not inc and frd:
+                line = QLabel(T("با اجرای طرح حدود {0} از این درایو آزاد می‌شود.")
+                              .format(human_size(frd)))
+                line.setWordWrap(True)
+                lay.addWidget(line)
         if not n_move:
             good = bool(advices) and n_warn == 0
             lbl = QLabel(T("همه‌ی دسته‌ها سر جای درست خودشان هستند ✓") if good
