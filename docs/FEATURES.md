@@ -155,12 +155,14 @@ Language: [English](FEATURES.md) · [فارسی](FEATURES.fa.md)
   and four answers per category (replaceability, speed importance, usage
   frequency, dependency on another program) it suggests where each category
   belongs — with the reasoning spelled out; no file is ever moved by the app.
-  The result is a graphical report: an "Overall report" panel stating in one
-  sentence where every category belongs, colored counters, per-category
-  verdict chips, a source→target drive flow row and usage bars marking where
-  the category sits now and where it will land; a category spread over
-  several drives gets one consolidation target ("all files belong on drive
-  Y") instead of a dead-end warning
+  The result is a graphical "Suggested plan" that places every category
+  together: moves are placed sequentially, each seeing the space the earlier
+  plan steps consumed and freed, the plan panel groups everything by target
+  drive (one bar per involved drive drawn as it will look after the plan,
+  gold = the categories landing there), and when nothing fits it says
+  honestly about how much more free space is needed on which drive; a
+  category spread over several drives gets one consolidation target ("all
+  files belong on drive Y") instead of a dead-end warning
 - After you move a folder yourself, "📍 Register new location" re-points the
   category's root from inside the advisor; watch state and title info survive,
   and the library rescans to learn the new place
