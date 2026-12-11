@@ -81,7 +81,6 @@ def test_main_window_smoke(qapp, tmp_path, monkeypatch):
 def test_advisor_dialog_smoke(qapp, tmp_path):
     """The relocation advisor must construct offscreen, save the four
     answers into the store and rebuild around a re-pointed root."""
-    import advisor as adv
     from ui.advisor import AdvisorDialog
 
     demo = _demo_root(tmp_path)

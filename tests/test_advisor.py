@@ -13,7 +13,6 @@ keys and chip symbols (not on translated texts) so they pass in fa and en.
 
 from __future__ import annotations
 
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
