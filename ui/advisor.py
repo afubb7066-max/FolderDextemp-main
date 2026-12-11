@@ -3,25 +3,41 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 Mohammad Jafari
 
-"""Relocation advisor dialog (stage 1 — read-only).
+"""Relocation advisor dialog (stage 1 — read-only, graphical report).
 
 Renders the current category map, the four per-category questions and the
-resulting suggestions. All the actual reasoning lives in advisor.py; this
-module is only the Qt skin around it. No file operation happens here —
-the "open folder" buttons only show the folders in the system file manager;
-the user does the real move and then updates the root path in Settings.
+resulting suggestions as a graphical report:
+
+  · a top "overall report" panel — one sentence per suggested move ("all
+    files of category X belong on drive Y (SSD)") plus colored counters,
+  · per category a colored verdict chip, a source→target drive flow row
+    and themed usage bars (the gold segment marks where this category
+    sits now / will sit after the move).
+
+All the actual reasoning lives in advisor.py; this module is only the Qt
+skin around it. No file operation happens here — the "open folder" buttons
+only show the folders in the system file manager; the user does the real
+move and then registers the new location.
 """
 from __future__ import annotations
 
+from PySide6.QtCore import QRectF, Qt
+from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPen
 from PySide6.QtWidgets import (
     QComboBox, QDialog, QFileDialog, QGridLayout, QGroupBox, QHBoxLayout,
     QLabel, QMessageBox, QPushButton, QScrollArea, QVBoxLayout, QWidget,
 )
 
 import advisor as adv
-from i18n import T, disp_cat
+import qss
+from i18n import T, disp_cat, fix_en_singular
 from scanner import fa, human_size
 from ui.widgets import open_path
+
+_KIND_CHIP = {"ok": "AdvChipOk", "move": "AdvChipMove",
+              "warn": "AdvChipWarn", "nospace": "AdvChipNospace"}
+_MAX_SOURCE_BARS = 4      # keep the report readable for spread categories
+_GOLD = "#e2b648"         # the "this category sits here" segment
 
 
 class _NoWheelCombo(QComboBox):
@@ -31,12 +47,82 @@ class _NoWheelCombo(QComboBox):
         e.ignore()
 
 
+class _DriveBar(QWidget):
+    """Themed usage bar for one drive: the filled part is used space, the
+    rest is free; a gold segment marks where this category sits now
+    (source) or will sit after the move (target). Painting follows the
+    layout direction, so it fills from the right in the Persian RTL UI."""
+
+    def __init__(self, colors, parent=None):
+        super().__init__(parent)
+        self._c = colors
+        self._used = 0.0          # fraction of the drive already used
+        self._mark = 0.0          # fraction taken by this category (schematic)
+        self._label = ""
+        self._mark_in_used = False  # True: gold sits inside the used part
+        self.drive_key = ""
+        self.setFixedHeight(22)
+        self.setMinimumWidth(140)
+
+    def set_data(self, key, total, free, mark=0, label="", mark_in_used=False):
+        total = max(int(total or 0), 1)
+        self.drive_key = str(key or "")
+        self._used = min(max((total - max(int(free or 0), 0)) / total, 0.0), 1.0)
+        if mark_in_used:
+            # the category is part of the used space on this drive
+            self._mark = min(max(int(mark or 0) / total, 0.0), self._used)
+        else:
+            # the category will land in the free space after the move
+            self._mark = min(max(int(mark or 0) / total, 0.0), 1.0 - self._used)
+        self._mark_in_used = bool(mark_in_used)
+        self._label = str(label or "")
+        self.update()
+
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        w, h = self.width() - 1, self.height() - 1
+        r = QRectF(0, 0, w, h)
+        c = self._c
+        p.setPen(QPen(QColor(c.get("border2", "#26334a")), 1))
+        p.setBrush(QColor(c.get("panel2", "#131b29")))
+        p.drawRoundedRect(r, 9, 9)
+        rtl = self.layoutDirection() == Qt.LayoutDirection.RightToLeft
+
+        def seg(frm, ln):
+            x = (w - (frm + ln) * w) if rtl else frm * w
+            return QRectF(x, 0, ln * w, h)
+
+        if self._used > 0:
+            grad = QLinearGradient(0, 0, w, 0)
+            grad.setColorAt(0, QColor(c.get("accent", "#3d5af1")))
+            grad.setColorAt(1, QColor(c.get("accent2", "#6a5cff")))
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(grad)
+            p.save()
+            p.setClipRect(seg(0, self._used))
+            p.drawRoundedRect(r, 9, 9)
+            p.restore()
+        if self._mark > 0:
+            start = self._used - self._mark if self._mark_in_used else self._used
+            p.save()
+            p.setClipRect(seg(start, self._mark))
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(_GOLD))
+            p.drawRoundedRect(r, 9, 9)
+            p.restore()
+        if self._label:
+            p.setPen(QColor(c.get("muted", "#93a1b5")))
+            p.drawText(r, Qt.AlignmentFlag.AlignCenter, self._label)
+
+
 class AdvisorDialog(QDialog):
     """Read-only relocation advisor.
 
     Layout per category: the current map (root, drive + kind, titles, size),
-    the four questions and the live suggestion with its reasons. Answers are
-    saved into the config on every change so the advisor remembers them.
+    the graphical verdict (chip, drive flow, usage bars, reasons) and the
+    four questions — every answer change re-analyzes live. Answers are
+    saved into the config so the advisor remembers them.
     """
 
     def __init__(self, store, items, parent=None):
@@ -45,6 +131,12 @@ class AdvisorDialog(QDialog):
         self.items = list(items or [])
         self._rows: dict = {}       # category -> widgets + CatRow list
         self._drives: dict = {}     # drive key -> DriveInfo (refreshed in rebuild)
+        self._summary = None        # the top "overall report" group box
+        self._summary_lay = None
+        try:
+            self._colors = qss.THEMES.get(store.theme(), qss.THEMES["dark"])
+        except Exception:
+            self._colors = qss.THEMES["dark"]
 
         self.setWindowTitle(T("🧭 مشاور جابه‌جایی"))
         self.setMinimumSize(780, 540)
@@ -70,9 +162,11 @@ class AdvisorDialog(QDialog):
         lay.addWidget(self._scroll, 1)
 
         btns = QHBoxLayout()
-        self.btn_refresh = QPushButton(T("🔁 به‌روزرسانی نقشه"))
+        self.btn_refresh = QPushButton(T("🔄 بررسی و تحلیل دوباره"))
         self.btn_refresh.setObjectName("FlatBtn")
-        self.btn_refresh.setToolTip(T("درایوها، فضای خالی و نوع دیسک‌ها را دوباره می‌خواند"))
+        self.btn_refresh.setToolTip(T(
+            "درایوها، فضای خالی و نوع دیسک‌ها را دوباره می‌خواند و تحلیل را "
+            "از نو می‌سازد"))
         self.btn_refresh.clicked.connect(self.rebuild)
         btn_close = QPushButton(T("بستن"))
         btn_close.setObjectName("PrimaryBtn")
@@ -112,14 +206,17 @@ class AdvisorDialog(QDialog):
 
     # ------------------------------------------------------------ build
     def rebuild(self):
-        """Fresh map + groups + suggestions. Cheap: sizes come from the
-        scanned library, drives are one disk_usage call per unique drive."""
+        """Fresh map + groups + graphical verdicts. Cheap: sizes come from
+        the scanned library, drives are one disk_usage call per unique
+        drive, and the analysis itself is pure math on cached data."""
         while self._vbox.count():
             item = self._vbox.takeAt(0)
             w = item.widget()
             if w is not None:
                 w.deleteLater()
         self._rows = {}
+        self._summary = None
+        self._summary_lay = None
 
         roots = self.store.roots() or []
         if not roots:
@@ -128,6 +225,14 @@ class AdvisorDialog(QDialog):
             self._vbox.addWidget(empty)
             self._vbox.addStretch(1)
             return
+
+        # the overall report panel — filled by _apply after every change
+        self._summary = QGroupBox(T("📊 گزارش کل"))
+        self._summary_lay = QVBoxLayout(self._summary)
+        self._summary_lay.setContentsMargins(10, 6, 10, 10)
+        self._summary_lay.setSpacing(6)
+        self._vbox.addWidget(self._summary)
+
         if not self.items:
             note = QLabel(T("برای دیدن حجم‌ها و تعداد عنوان‌ها، اول «🔄 اسکن مجدد» را بزن."))
             note.setWordWrap(True)
@@ -174,7 +279,35 @@ class AdvisorDialog(QDialog):
             h.addWidget(btn_moved)
             v.addLayout(h)
 
-        # the four questions in a 2x2 grid
+        # graphical verdict: colored chip + drive flow + usage bars + reasons
+        chip = QLabel()
+        chip.setWordWrap(False)
+        v.addWidget(chip)
+        flow_host = QWidget()
+        flow = QHBoxLayout(flow_host)
+        flow.setContentsMargins(0, 0, 0, 0)
+        flow.setSpacing(8)
+        flow_host.setVisible(False)
+        v.addWidget(flow_host)
+        bars_host = QWidget()
+        bars_lay = QVBoxLayout(bars_host)
+        bars_lay.setContentsMargins(0, 0, 0, 0)
+        bars_lay.setSpacing(4)
+        v.addWidget(bars_host)
+        reason = QLabel()
+        reason.setWordWrap(True)
+        v.addWidget(reason)
+        btn_target = QPushButton(T("📂 باز کردن مقصد پیشنهادی"))
+        btn_target.setObjectName("FlatBtn")
+        btn_target.setVisible(False)
+        btn_target.clicked.connect(lambda _c=False, c=cat: self._open_target(c))
+        v.addWidget(btn_target)
+        entry.update({"chip": chip, "flow_host": flow_host, "flow": flow,
+                      "bars_host": bars_host, "bars_lay": bars_lay,
+                      "src_bars": [], "tgt_bar": None,
+                      "reason": reason, "btn_target": btn_target})
+
+        # the four questions in a 2x2 grid (below the verdict)
         grid = QGridLayout()
         grid.setHorizontalSpacing(14)
         grid.setVerticalSpacing(6)
@@ -191,21 +324,6 @@ class AdvisorDialog(QDialog):
             entry["combos"][key] = combo
         v.addLayout(grid)
 
-        # verdict: chip + reasons + open-target button
-        chip = QLabel()
-        chip.setWordWrap(False)
-        reason = QLabel()
-        reason.setWordWrap(True)
-        v.addWidget(chip)
-        v.addWidget(reason)
-        btn_target = QPushButton(T("📂 باز کردن مقصد پیشنهادی"))
-        btn_target.setObjectName("FlatBtn")
-        btn_target.setVisible(False)
-        btn_target.clicked.connect(lambda _c=False, c=cat: self._open_target(c))
-        v.addWidget(btn_target)
-        entry["chip"] = chip
-        entry["reason"] = reason
-        entry["btn_target"] = btn_target
         self._rows[cat] = entry
         return box
 
@@ -225,9 +343,18 @@ class AdvisorDialog(QDialog):
             parts.append(human_size(r.size))
         return "  ·  ".join(parts)
 
+    def _chip_text(self, key, info) -> str:
+        """One drive chip: "Drive X: (SSD)" — kind appended when known."""
+        if info is None or not key:
+            return adv.drive_label(key)
+        kind = {"ssd": "SSD",
+                "hdd": T("دیسک مکانیکی (HDD)")}.get(info.kind, T("نوع نامشخص"))
+        return T("{0} ({1})").format(adv.drive_label(key), kind)
+
     def _apply(self, *_a):
-        """Collect answers -> save them -> analyze -> show verdicts. Pure
-        math on top of the cached map, so it can run on every combo change."""
+        """Collect answers -> save them -> analyze -> draw the graphical
+        verdicts + the overall report. Pure math on the cached map, so it
+        can run on every combo change."""
         profiles = {}
         for cat, entry in self._rows.items():
             p = adv.Profile()
@@ -239,14 +366,153 @@ class AdvisorDialog(QDialog):
         except Exception:
             pass
         rows = [r for entry in self._rows.values() for r in entry["rows"]]
-        for a in adv.analyze(rows, self._drives, profiles):
+        advices = adv.analyze(rows, self._drives, profiles)
+        for a in advices:
             entry = self._rows.get(a.category)
             if entry is None:
                 continue
-            entry["chip"].setText(a.chip)
-            entry["reason"].setText("\n".join(a.reasons))
-            entry["target"] = a.target if a.kind == "move" else ""
-            entry["btn_target"].setVisible(bool(entry["target"]))
+            self._render_verdict(entry, a)
+        self._set_summary(advices)
+
+    def _render_verdict(self, entry, a):
+        """One category's graphical verdict: chip color, source→target flow
+        row, one usage bar per involved drive (gold segment = this
+        category), reasons and the open-target button."""
+        chip = entry["chip"]
+        chip.setText(a.chip)
+        chip.setObjectName(_KIND_CHIP.get(a.kind, "AdvChipWarn"))
+        st = chip.style()
+        st.unpolish(chip)
+        st.polish(chip)
+
+        flow = entry["flow"]
+        while flow.count():
+            it = flow.takeAt(0)
+            w = it.widget()
+            if w is not None:
+                w.deleteLater()
+        while entry["bars_lay"].count():
+            it = entry["bars_lay"].takeAt(0)
+            w = it.widget()
+            if w is not None:
+                w.deleteLater()
+        entry["src_bars"] = []
+        entry["tgt_bar"] = None
+
+        crows = entry["rows"]
+        is_move = a.kind == "move"
+        total = sum(r.size for r in crows)
+        by_drive: dict = {}
+        for r in crows:
+            if r.drive:
+                by_drive[r.drive] = by_drive.get(r.drive, 0) + r.size
+
+        if is_move:
+            # short source chips: the drive kind is already shown in the map
+            # rows above — with 4 sources the long names would push the
+            # arrow and the target chip out of the row
+            for k in list(by_drive)[:_MAX_SOURCE_BARS]:
+                src = QLabel(adv.drive_label(k))
+                src.setObjectName("AdvDriveChip")
+                src.setToolTip(self._chip_text(k, self._drives.get(k)))
+                flow.addWidget(src)
+            arrow = QLabel(T("←"))
+            arrow.setObjectName("AdvArrow")
+            flow.addWidget(arrow)
+            tgt = QLabel(self._chip_text(a.target, self._drives.get(a.target)))
+            tgt.setObjectName("AdvDriveChip")
+            flow.addWidget(tgt)
+            flow.addStretch(1)
+        entry["flow_host"].setVisible(is_move)
+
+        if by_drive and all(r.exists for r in crows):
+            for k, sz in list(by_drive.items())[:_MAX_SOURCE_BARS]:
+                info = self._drives.get(k)
+                if info is None or not info.total:
+                    continue
+                bar = _DriveBar(self._colors)
+                bar.set_data(k, info.total, info.free, sz,
+                             T("خالی: {0} از {1}").format(human_size(info.free),
+                                                          human_size(info.total)),
+                             mark_in_used=True)
+                bar.setToolTip(T("حجمِ این دسته روی این درایو: {0}")
+                               .format(human_size(sz)))
+                entry["bars_lay"].addWidget(bar)
+                entry["src_bars"].append(bar)
+            if is_move:
+                info = self._drives.get(a.target)
+                if info is not None and info.total:
+                    bar = _DriveBar(self._colors)
+                    bar.set_data(a.target, info.total, info.free, total,
+                                 T("خالی: {0} — پس از انتقالِ این دسته: {1}")
+                                 .format(human_size(info.free),
+                                         human_size(max(info.free - total, 0))))
+                    bar.setToolTip(T("حجمِ این دسته روی این درایو: {0}")
+                                   .format(human_size(total)))
+                    entry["bars_lay"].addWidget(bar)
+                    entry["tgt_bar"] = bar
+        entry["bars_host"].setVisible(
+            bool(entry["src_bars"]) or entry["tgt_bar"] is not None)
+
+        entry["reason"].setText("\n".join(a.reasons))
+        entry["target"] = a.target if is_move else ""
+        entry["btn_target"].setVisible(bool(entry["target"]))
+
+    def _set_summary(self, advices):
+        """The overall report: colored counters + one plain sentence per
+        suggested move ("all files of category X belong on drive Y")."""
+        lay = self._summary_lay
+        while lay.count():
+            it = lay.takeAt(0)
+            w = it.widget()
+            if w is not None:
+                w.deleteLater()
+        n_move = sum(1 for a in advices if a.kind == "move")
+        n_ok = sum(1 for a in advices if a.kind == "ok")
+        n_warn = len(advices) - n_move - n_ok
+        stats = QWidget()
+        h = QHBoxLayout(stats)
+        h.setContentsMargins(2, 0, 2, 0)
+        h.setSpacing(14)
+        for name, txt in (
+                ("AdvStatMove",
+                 T("⟶ {0} دسته آماده‌ی جابه‌جایی").format(fa(n_move))),
+                ("AdvStatOk",
+                 T("✓ {0} دسته سر جای درست").format(fa(n_ok))),
+                ("AdvStatWarn",
+                 T("⚠ {0} دسته نیازمند تصمیم تو").format(fa(n_warn)))):
+            lbl = QLabel(fix_en_singular(txt))
+            lbl.setObjectName(name)
+            h.addWidget(lbl)
+        h.addStretch(1)
+        lay.addWidget(stats)
+        for a in advices:
+            if a.kind != "move":
+                continue
+            info = self._drives.get(a.target)
+            kind_txt = {"ssd": "SSD",
+                        "hdd": T("دیسک مکانیکی (HDD)")}.get(
+                info.kind if info else "", T("نوع نامشخص"))
+            line = QLabel("⟶ " + T("همه‌ی فایل‌های دسته «{0}» بهتر است روی "
+                                   "{1} ({2}) قرار بگیرند.")
+                          .format(disp_cat(a.category),
+                                  adv.drive_label(a.target), kind_txt))
+            line.setObjectName("AdvReportLine")
+            line.setWordWrap(True)
+            crows = self._rows.get(a.category, {}).get("rows", [])
+            total = sum(r.size for r in crows)
+            if total:
+                line.setToolTip(T("حجمِ این دسته روی این درایو: {0}")
+                                .format(human_size(total)))
+            lay.addWidget(line)
+        if not n_move:
+            good = bool(advices) and n_warn == 0
+            lbl = QLabel(T("همه‌ی دسته‌ها سر جای درست خودشان هستند ✓") if good
+                         else T("هنوز جابه‌جایی روشنی پیشنهاد نشد — پاسخ‌های "
+                                "هر دسته را مرور کن."))
+            lbl.setWordWrap(True)
+            lbl.setObjectName("AdvStatOk" if good else "AdvStatWarn")
+            lay.addWidget(lbl)
 
     def _open_target(self, cat):
         entry = self._rows.get(cat)
