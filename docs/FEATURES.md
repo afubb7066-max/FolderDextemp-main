@@ -154,7 +154,13 @@ Language: [English](FEATURES.md) · [فارسی](FEATURES.fa.md)
 - Relocation advisor (read-only): from the drive types (SSD/HDD), free space
   and four answers per category (replaceability, speed importance, usage
   frequency, dependency on another program) it suggests where each category
-  belongs — with the reasoning spelled out; no file is ever moved by the app
+  belongs — with the reasoning spelled out; no file is ever moved by the app.
+  The result is a graphical report: an "Overall report" panel stating in one
+  sentence where every category belongs, colored counters, per-category
+  verdict chips, a source→target drive flow row and usage bars marking where
+  the category sits now and where it will land; a category spread over
+  several drives gets one consolidation target ("all files belong on drive
+  Y") instead of a dead-end warning
 - After you move a folder yourself, "📍 Register new location" re-points the
   category's root from inside the advisor; watch state and title info survive,
   and the library rescans to learn the new place
