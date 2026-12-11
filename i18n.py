@@ -33,8 +33,8 @@ LANGUAGES = (("en", "English"), ("fa", "فارسی"))
 # English singular for the number 1 — only a whitelist of words (regular
 # plurals); "1 series" and "21 minutes" stay untouched.
 # Fixes: (1) \b1 matched the "1" inside "1.1" — a decimal fraction
-#   stays plural, hence the (?<![\w.]) guard; (2) "matches" was chopped with
-#   [:-1] into the nonsense "1 matche" — irregular plurals get a real map.
+# stays plural, hence the (?<![\w.]) guard; (2) "matches" was chopped with
+# [:-1] into the nonsense "1 matche" — irregular plurals get a real map.
 _EN_SINGULAR_RE = re.compile(
     r"(?<![\w.])1 (minutes|seconds|hours|days|weeks|episodes|titles|items|files|"
     r"folders|posters|thumbnails|thumbs|matches|results|roots|images|"
