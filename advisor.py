@@ -26,6 +26,10 @@ Four user answers drive the rules (per category, guessed by name first):
 Rules stay small and explainable; every suggestion carries its reason:
   · depends yes/unknown  -> warning only (installed games, Ollama models,
     seeding torrents break when their folder moves)
+  · a category spread over several drives gets ONE consolidation target:
+    the preferred tier first (any drive of that tier with headroom), else
+    the current drive with the most free space — "all files of category X
+    belong on drive Y" instead of a dead-end spread warning
   · speed high, or normal + frequent -> SSD tier
   · usage archive, or speed any + replace easy -> HDD tier
   · anything else -> stay, unless it sits on an SSD with real size to gain
@@ -403,12 +407,88 @@ def pick_target(drives, tier, exclude_keys, total):
     return None, best_free, need
 
 
-_CHIP_OK = T("✓ همین‌جا درست است")
-_CHIP_MOVE = T("→ ببر به {0}")
-_CHIP_WARN = T("⚠ جابه‌جا نشود")
-_CHIP_NOSPACE = T("⚠ جای کافی نیست")
-_CHIP_SPREAD = T("• روی چند درایو است")
-_CHIP_OFFLINE = T("⚠ مسیر در دسترس نیست")
+def _spread_verdict(drive_keys, drives, prof, total):
+    """A category spread over several drives: answer the user's actual
+    question — "where do ALL files of this category belong?" — with one
+    consolidation target instead of a dead-end warning. The preferred tier
+    is tried first (any drive of that tier, keeping its headroom); if
+    nothing of that tier fits, the current drive with the most free space
+    is the fallback so the pieces at least end up in one place; if even
+    that cannot hold the category, the verdict is an honest nospace.
+    Returns (kind, chip, target, reasons)."""
+    labels = "، ".join(drive_label(k) for k in drive_keys)
+    spread_note = T("این دسته روی چند درایو پخش است ({0}) — همه‌ی بخش‌ها را "
+                    "روی یک درایو یک‌جا کن؛ بعد از انتقالِ دستی، مکان تازه‌ی "
+                    "هر ریشه را با «📍 مکان تازه را ثبت کن» معرفی کن.") \
+        .format(labels)
+    infos = [(k, drives[k]) for k in drive_keys if k in (drives or {})]
+    tier = tier_of(prof)
+    tier_txt = "SSD" if tier == "ssd" else T("دیسک مکانیکی (HDD)")
+    no_tier = ""
+    if tier in ("ssd", "hdd"):
+        k, best_free, need = pick_target(drives, tier, [], total)
+        if k:
+            return ("move", _chip_move(k), k,
+                    [T("همه‌ی فایل‌های این دسته بهتر است روی {0} ({1}) یک‌جا "
+                       "شوند — مدیریت‌اش ساده‌تر می‌شود و دیگر دنبالِ "
+                       "تکه‌هایش روی درایوهای مختلف نمی‌گردی.")
+                     .format(drive_label(k), tier_txt),
+                     spread_note])
+        no_tier = (T("درایوی از نوع پیشنهادی ({0}) با جای کافی پیدا نشد "
+                     "(لازم حدود {1})").format(tier_txt, _size(need))
+                   if best_free else
+                   T("درایوی از نوع پیشنهادی ({0}) روی این سیستم نیست یا "
+                     "جای کافی ندارد").format(tier_txt))
+    # fallback (and the whole "any" tier): consolidate onto the current
+    # drive with the most free space — one place beats several
+    if infos:
+        k, d = max(infos, key=lambda kv: kv[1].free)
+        if d.free >= total + int(d.total * HDD_HEADROOM_RATIO):
+            if no_tier:
+                why = T("{0} — فعلاً همه‌ی بخش‌ها را روی {1} یک‌جا کن تا "
+                        "حداقل همه‌چیز یک‌جا باشد.").format(no_tier,
+                                                            drive_label(k))
+            else:
+                why = T("مهم نیست کدام نوع درایو باشد — همه‌ی بخش‌ها را روی "
+                        "{0} (بیشترین فضای خالی بین درایوهای فعلی) یک‌جا کن.") \
+                    .format(drive_label(k))
+            return ("move", _chip_move(k), k,
+                    [why, spread_note])
+        return ("nospace", _chip_nospace(), "",
+                [T("هیچ درایوی جای کافی برای یک‌جا کردنِ این دسته ندارد — "
+                   "لازم حدود {0}، بیشترین خالیِ درایوهای فعلی {1}.")
+                 .format(_size(total + int(d.total * HDD_HEADROOM_RATIO)),
+                         _size(d.free)),
+                 spread_note])
+    return ("warn", _chip_spread(), "", [spread_note])
+
+
+# chips translate at CALL time — module-level T(...) constants would freeze
+# the first import's language (Persian users could get English chips)
+
+
+def _chip_ok():
+    return T("✓ همین‌جا درست است")
+
+
+def _chip_move(key):
+    return T("→ ببر به {0}").format(drive_label(key))
+
+
+def _chip_warn():
+    return T("⚠ جابه‌جا نشود")
+
+
+def _chip_nospace():
+    return T("⚠ جای کافی نیست")
+
+
+def _chip_spread():
+    return T("• روی چند درایو است")
+
+
+def _chip_offline():
+    return T("⚠ مسیر در دسترس نیست")
 
 
 def analyze(rows, drives, profiles) -> list:
@@ -424,16 +504,16 @@ def analyze(rows, drives, profiles) -> list:
         missing = [r for r in crows if not r.exists]
         if missing:
             reasons = [T("مسیرِ «{0}» الان در دسترس نیست (درایو وصل نیست؟) — "
-                         "وصلش کن و «به‌روزرسانی نقشه» را بزن.").format(m.root)
+                         "وصلش کن و «بررسی و تحلیل دوباره» را بزن.").format(m.root)
                        for m in missing]
-            out.append(Advice(cat, "warn", _CHIP_OFFLINE, "", reasons))
+            out.append(Advice(cat, "warn", _chip_offline(), "", reasons))
             continue
         if prof.depends in ("yes", "unknown"):
             reasons = [T("این دسته به برنامه‌ی دیگری وابسته است (بازیِ نصب‌شده، "
                          "مدل‌های Ollama/ComfyUI، تورنتِ در حال اشتراک‌گذاری و…) — "
                          "بعد از جابه‌جایی ممکن است از کار بیفتد. جابه‌جا نکن؛ یا "
                          "اگر مطمئنی، همین‌جا «نه» را انتخاب کن.")]
-            out.append(Advice(cat, "warn", _CHIP_WARN, "", reasons))
+            out.append(Advice(cat, "warn", _chip_warn(), "", reasons))
             continue
         drive_keys: list = []
         for r in crows:
@@ -441,21 +521,23 @@ def analyze(rows, drives, profiles) -> list:
                 drive_keys.append(r.drive)
         reasons: list = []
         if len(drive_keys) > 1:
-            labels = "، ".join(drive_label(k) for k in drive_keys)
-            reasons.append(T("این دسته روی چند درایو پخش است ({0}) — اول "
-                             "بخش‌هایش را یک‌جا کن تا مشاور بتواند دقیق "
-                             "پیشنهاد بدهد.").format(labels))
-            out.append(Advice(cat, "warn", _CHIP_SPREAD, "", reasons))
+            kind, chip, target, reasons = _spread_verdict(
+                drive_keys, drives, prof, total)
+            if prof.replace == "irreplaceable":
+                reasons.append(T("جابه‌جایی پشتیبان نیست — برای داده‌ی "
+                                 "جایگزین‌ناپذیر، دو نسخه روی دو دیسک فیزیکیِ "
+                                 "جدا نگه دار."))
+            out.append(Advice(cat, kind, chip, target, reasons))
             continue
         cur = drive_keys[0] if drive_keys else ""
         cur_info = (drives or {}).get(cur)
         tier = tier_of(prof)
         kind = "ok"
-        chip = _CHIP_OK
+        chip = _chip_ok()
         target = ""
         if cur_info is None:
             reasons.append(T("نوع و فضای درایو فعلی خوانده نشد — "
-                             "«به‌روزرسانی نقشه» را بزن."))
+                             "«بررسی و تحلیل دوباره» را بزن."))
         elif tier == "ssd":
             if cur_info.kind == "ssd":
                 reasons.append(T("روی SSD است — سرعتِ لازم برای این دسته "
@@ -470,14 +552,14 @@ def analyze(rows, drives, profiles) -> list:
             else:
                 k, best_free, need = pick_target(drives, "ssd", drive_keys, total)
                 if k:
-                    kind, chip, target = "move", _CHIP_MOVE.format(drive_label(k)), k
+                    kind, chip, target = "move", _chip_move(k), k
                     reasons.append(T("سرعت برای این دسته مهم است — روی SSD "
                                      "بارگذاری و اجرا محسوس‌تر سریع است."))
                     if cur_info.kind == "unknown":
                         reasons.append(T("نوع درایو فعلی تشخیص داده نشد؛ این "
                                          "پیشنهاد فقط از روی پاسخ‌های تو است."))
                 elif best_free:
-                    kind, chip = "nospace", _CHIP_NOSPACE
+                    kind, chip = "nospace", _chip_nospace()
                     reasons.append(T("SSD‌ای با جای کافی پیدا نشد — لازم حدود "
                                      "{0} (با {1}٪ حاشیه)، بیشترین خالیِ SSDها "
                                      "{2}.").format(_size(need),
@@ -495,12 +577,12 @@ def analyze(rows, drives, profiles) -> list:
             elif cur_info.kind == "ssd":
                 k, best_free, need = pick_target(drives, "hdd", drive_keys, total)
                 if k:
-                    kind, chip, target = "move", _CHIP_MOVE.format(drive_label(k)), k
+                    kind, chip, target = "move", _chip_move(k), k
                     reasons.append(T("این دسته به سرعت SSD نیاز ندارد — بردنش "
                                      "به دیسک مکانیکی حدود {0} از SSD آزاد "
                                      "می‌کند.").format(_size(total)))
                 elif best_free:
-                    kind, chip = "nospace", _CHIP_NOSPACE
+                    kind, chip = "nospace", _chip_nospace()
                     reasons.append(T("دیسک مکانیکی‌ای با جای کافی پیدا نشد — "
                                      "لازم حدود {0}، بیشترین خالی {1}.")
                                    .format(_size(need), _size(best_free)))
@@ -515,7 +597,7 @@ def analyze(rows, drives, profiles) -> list:
                     and prof.speed == "any"):
                 k, best_free, need = pick_target(drives, "hdd", drive_keys, total)
                 if k:
-                    kind, chip, target = "move", _CHIP_MOVE.format(drive_label(k)), k
+                    kind, chip, target = "move", _chip_move(k), k
                     reasons.append(T("به سرعت SSD نیاز ندارد — بردنش به دیسک "
                                      "مکانیکی حدود {0} از SSD آزاد می‌کند.")
                                    .format(_size(total)))
