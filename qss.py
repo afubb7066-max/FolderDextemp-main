@@ -366,6 +366,15 @@ QListWidget#CatListBox { background: @panel@; border: 1px solid @border@;
 QListWidget#CatListBox::item { padding: 6px 10px; border-radius: 8px; }
 QListWidget#CatListBox::item:hover { background: @hover2@; }
 QListWidget#CatListBox::item:selected { background: @sel@; }
+
+/* ---------------- مشاور جابه‌جایی — گزارش گرافیکی ---------------- */
+#AdvDriveChip { background: @panel@; border: 1px solid @border2@; border-radius: 9px;
+                padding: 3px 10px; font-weight: bold; }
+#AdvArrow { color: @accent2@; font-size: 16px; font-weight: bold; }
+#AdvChipOk, #AdvStatOk { color: #2aa05f; font-weight: bold; }
+#AdvChipMove, #AdvStatMove { color: @accent2@; font-weight: bold; }
+#AdvChipWarn, #AdvChipNospace, #AdvStatWarn { color: #d18f2f; font-weight: bold; }
+#AdvReportLine { font-size: 13.5px; font-weight: 600; }
 """
 
 
