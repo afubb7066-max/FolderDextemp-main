@@ -3,48 +3,50 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 Mohammad Jafari
 
-"""Relocation advisor — stage 1 of the move feature: read-only suggestions.
+"""Relocation advisor — the whole-library final layout (read-only).
 
-The advisor answers, per category: "given what the user says about this
-category and the drives this machine has, where does it belong?"  It never
-moves, copies or deletes anything — the user performs the actual move
-themselves and then points the category's root at the new location in
-Settings (watch state and title info survive that, watch keys are relative).
+The advisor answers ONE question about the whole library: "if we could lay
+every category out from scratch, where would each one belong, and how much
+space is needed to get there?"  It never asks "does this category fit in the
+CURRENT free space?" — all library titles are treated as picked up and
+re-placed. That is what makes swaps possible (two categories exchanging
+drives), what charges only the NET bytes (99 GiB of a category already on E
+mean just 1 GiB has to arrive there), and what lets the report state an
+honest global deficit instead of a dead-end "not enough space".
 
-Inputs are things the app already has — no extra probing of user files:
+Read-only contract: nothing is moved, copied or deleted. The user performs
+the moves by hand and then registers the new locations (the dialog's result
+page); only the recorded root paths and the titles' meta move in the app.
+
+Inputs (everything the app already has — no extra probing of file contents):
   · the scanned library (MediaItem list) for sizes and title counts
   · the roots table (category -> folder on some drive)
-  · hwinfo.seek_penalty for SSD/HDD detection (persisted via config)
+  · hwinfo.probe_drive for the kind (NVMe / SATA SSD / HDD), the physical
+    disk number and the Windows drive — detected live, never from the
+    persisted per-letter kind cache; unknown stays unknown
   · shutil.disk_usage for free/total space per drive
+  · per-drive user settings (store.advisor_drives): use / suspect / reserve
 
-Four user answers drive the rules (per category, guessed by name first):
+Per category the user answers five questions (config-stored, English keys):
   replace (Q1):  irreplaceable | hard | easy
   speed   (Q2):  high | normal | any
   usage   (Q3):  frequent | sometimes | archive
   depends (Q4):  no | yes | unknown
+  pin     (Q5):  "" = automatic, else a drive key the user insists on
 
-Rules stay small and explainable; every suggestion carries its reason:
-  · depends yes/unknown  -> warning only (installed games, Ollama models,
-    seeding torrents break when their folder moves)
-  · a category spread over several drives gets ONE consolidation target:
-    the preferred tier first (any drive of that tier with headroom), else
-    the current drive with the most free space — "all files of category X
-    belong on drive Y" instead of a dead-end spread warning
-  · speed high, or normal + frequent -> SSD tier
-  · usage archive, or speed any + replace easy -> HDD tier
-  · anything else -> stay, unless it sits on an SSD with real size to gain
-  · an SSD target must keep SSD_HEADROOM_RATIO of its capacity free,
-    an HDD target HDD_HEADROOM_RATIO
-  · freeing less than SSD_FREE_GAIN_MIN off an SSD is no clear gain
+Hard rules, in order of strength:
+  1. a drive switched off for the library receives nothing
+  2. path-dependent categories (depends yes/unknown) and categories with an
+     offline root stay exactly where they are (with the reason shown)
+  3. a manual pin wins over every automatic preference
+  4. irreplaceable / hard-to-re-download data never lands on a suspect drive
 
-One category at a time is only half the answer — the dialog shows a
-whole-library plan(): every suggested move is placed sequentially, and
-each move sees the space the earlier plan steps consumed and freed.
-Phases run in the order that makes room before taking it: first the
-moves that free an SSD (archives onto HDDs), then everything else that
-should move (bigger categories pick first), then a re-check of what did
-not fit once every free is applied. Whatever is still missing comes out
-as an honest deficit: "about X more free space is needed on drive Y".
+Capacity model: capacity(D) = free(D) + movable library bytes on D − reserve.
+Categories kept fixed are NOT movable, so they free nothing. Arrivals consume
+capacity net of what is already on the target. When a category does not fit
+whole on any eligible drive it splits at TITLE level across the fewest
+drives (a title is never cut in two); only titles that fit nowhere count
+into the deficit — each byte exactly once, with the blocking rule named.
 """
 from __future__ import annotations
 
@@ -57,9 +59,17 @@ import shutil
 import sys
 
 # ---------------------------------------------------------------- tunables
-SSD_HEADROOM_RATIO = 0.15          # keep ~15% of an SSD's capacity free
-HDD_HEADROOM_RATIO = 0.05          # keep ~5% of an HDD's capacity free
-SSD_FREE_GAIN_MIN = 20 * (1 << 30)  # 20 GiB: moving less off an SSD gains nothing
+SSD_RESERVE_PCT = 15.0     # keep ~15% of an SSD's capacity free
+HDD_RESERVE_PCT = 5.0      # keep ~5% of an HDD's capacity free
+
+DRIVE_KINDS = ("nvme", "sata", "hdd", "unknown")
+
+# blocked-rule codes for the honest deficit (tests stay translation-free)
+BLOCK_USE = "use"          # a drive is switched off for the library
+BLOCK_SUSPECT = "suspect"  # suspect drive refused hard/irreplaceable data
+BLOCK_RESERVE = "reserve"  # fits only if the drive reserve were ignored
+BLOCK_CAPACITY = "capacity"  # simply not enough space anywhere
+BLOCK_UNKNOWN = "unknown"  # drive sizes could not be read
 
 # ----------------------------------------------------- option values (config)
 REPLACE_OPTIONS = ("irreplaceable", "hard", "easy")
@@ -78,15 +88,20 @@ _OPT_MAP = {
 # ---------------------------------------------------------------- data types
 @dataclass
 class Profile:
-    """The four user answers for one category (config-stored, English keys)."""
+    """The user's answers for one category (config-stored, English keys).
+
+    pin: "" = let the automatic rules choose, else a drive key the user
+    insists on — the manual choice outranks every preference rule."""
     replace: str = "hard"        # irreplaceable | hard | easy
     speed: str = "normal"        # high | normal | any
     usage: str = "sometimes"     # frequent | sometimes | archive
     depends: str = "no"          # no | yes | unknown
+    pin: str = ""                # "" | drive key
 
     def as_dict(self) -> dict:
         return {"replace": self.replace, "speed": self.speed,
-                "usage": self.usage, "depends": self.depends}
+                "usage": self.usage, "depends": self.depends,
+                "pin": self.pin}
 
     @staticmethod
     def from_dict(d) -> "Profile":
@@ -98,16 +113,46 @@ class Profile:
             v = str(d.get(key) or "").strip()
             if v in allowed:
                 setattr(p, key, v)
+        pin = d.get("pin")
+        p.pin = pin.strip() if isinstance(pin, str) else ""
         return p
 
 
 @dataclass
 class DriveInfo:
-    """One drive/partition the advisor can see."""
-    key: str              # canonical key ("C:" on Windows, mount point on Linux)
+    """One drive/partition the advisor can lay the library out on.
+
+    kind: nvme | sata | hdd | unknown (hwinfo.probe_drive, user-correctable)
+    disk: physical disk number — two partitions of one disk share it
+    windows: sits on the physical disk Windows boots from (the LAST choice
+      for every tier — G on the C-disk counts as the Windows disk too)
+    use: the user lets the library use this drive
+    suspect: the user is not sure about this drive's health
+    reserve_pct: percent of capacity kept free; None = the kind's default"""
+    key: str              # canonical key ("C:" on Windows, mount point elsewhere)
     total: int = 0
     free: int = 0
-    kind: str = "unknown"  # ssd | hdd | unknown
+    kind: str = "unknown"
+    disk: "int | None" = None
+    windows: bool = False
+    use: bool = True
+    suspect: bool = False
+    reserve_pct: "float | None" = None
+
+    def reserve(self) -> int:
+        pct = self.reserve_pct
+        if pct is None:
+            pct = SSD_RESERVE_PCT if self.kind in ("nvme", "sata") \
+                else HDD_RESERVE_PCT
+        try:
+            pct = float(pct)
+        except (TypeError, ValueError):
+            pct = HDD_RESERVE_PCT
+        pct = min(max(pct, 0.0), 100.0)
+        return int(self.total * pct / 100.0)
+
+    def is_fast(self) -> bool:
+        return self.kind in ("nvme", "sata")
 
 
 @dataclass
@@ -122,26 +167,72 @@ class CatRow:
 
 
 @dataclass
-class Advice:
-    """The advisor's verdict for one category, with ready-to-display texts."""
+class TitleRow:
+    """One library title — the atomic unit when a category must split.
+    The "root direct files" card (loose_group) is one unit: its path is the
+    root itself and its size covers only its own files, so it never
+    double-counts against the subfolder titles."""
     category: str
-    kind: str             # ok | move | warn | nospace
-    chip: str = ""        # short verdict shown next to the category
-    target: str = ""      # suggested drive key (move only)
-    reasons: list = field(default_factory=list)   # explainable reason lines
-    deficit: int = 0      # bytes of extra free space still needed (nospace)
-    deficit_drive: str = ""   # drive the deficit was measured on
+    root: str = ""
+    drive: str = ""
+    size: int = 0
 
 
 @dataclass
-class PlanReport:
-    """Space accounting of a whole-library plan() — what lands where, what
-    is vacated, and the free space that is still missing. The dialog draws
-    its plan panel straight from this, without re-deriving the numbers."""
-    incoming: dict = field(default_factory=dict)    # drive -> bytes landing
-    freed: dict = field(default_factory=dict)       # drive -> bytes vacated
-    deficit: int = 0                                # total bytes still missing
-    deficit_by_drive: dict = field(default_factory=dict)  # drive -> bytes
+class Advice:
+    """The final-layout verdict for one category, with display texts."""
+    category: str
+    kind: str             # stay | move | split | unplaced | warn
+    chip: str = ""
+    target: str = ""      # the one destination (unified placement only)
+    reasons: list = field(default_factory=list)   # first line = card summary
+    lands: dict = field(default_factory=dict)     # drive -> net bytes arriving
+    deficit: int = 0      # bytes of titles that fit nowhere (counted once)
+    blocked_by: str = ""  # BLOCK_* code naming the rule that blocked
+
+
+@dataclass
+class DrivePlan:
+    """Space accounting of one drive under the final layout — what the
+    result page draws. free_final may dip below reserve exactly by the
+    bytes of deficit titles that had to stay."""
+    key: str
+    free_now: int = 0
+    outgoing: int = 0        # library bytes that leave this drive
+    incoming: int = 0        # net library bytes that arrive
+    free_after_out: int = 0
+    free_final: int = 0
+    reserve: int = 0
+    reserve_gap: int = 0     # free_final − reserve (negative = below reserve)
+    cats: list = field(default_factory=list)  # (category, note, incoming)
+
+
+@dataclass
+class MoveStep:
+    """One "from -> to" line: a piece of a category carried to its place.
+    A category split across drives produces several steps; the carrying
+    order may split one step further (only what fits right now)."""
+    category: str
+    src: str = ""
+    dst: str = ""
+    size: int = 0
+    partial: bool = False    # the step carries only part of the category
+
+
+@dataclass
+class LayoutReport:
+    """Everything the result page needs, derived once. feasible and
+    needs_temp are two SEPARATE messages: the layout can be perfectly
+    achievable while carrying it out still wants temporary space."""
+    plans: dict = field(default_factory=dict)   # drive key -> DrivePlan
+    moves: list = field(default_factory=list)   # MoveStep, rows order
+    order: list = field(default_factory=list)   # suggested manual order
+    feasible: bool = True                       # deficit == 0
+    stuck: bool = False                         # order hit a deadlock
+    temp_needed: int = 0
+    temp_drive: str = ""
+    deficit: int = 0
+    deficit_cats: list = field(default_factory=list)  # (cat, bytes, rule)
 
 
 # ------------------------------------------------------- name-based presets
@@ -187,19 +278,6 @@ def profile_for(cat, profiles) -> Profile:
     if isinstance(raw, dict):
         return Profile.from_dict(raw)
     return guess_profile(cat)
-
-
-def tier_of(prof: Profile) -> str:
-    """Which drive tier this category prefers: "ssd" | "hdd" | "any"."""
-    if prof.speed == "high":
-        return "ssd"
-    if prof.usage == "archive":
-        return "hdd"
-    if prof.speed == "normal" and prof.usage == "frequent":
-        return "ssd"
-    if prof.speed == "any" and prof.replace == "easy":
-        return "hdd"          # movies/music: no SSD benefit to justify
-    return "any"
 
 
 # ---------------------------------------------------------------- drive map
@@ -274,9 +352,30 @@ def drive_label(key) -> str:
     return k
 
 
+def all_drives(root_paths) -> dict:
+    """Every volume the machine shows — the library drives plus the rest, so
+    the drive page can also switch a drive on that hosts no library yet."""
+    paths = {str(p) for p in (root_paths or [])}
+    if os.name == "nt":
+        import string
+        for ch in string.ascii_uppercase:
+            p = ch + ":\\"
+            if os.path.exists(p):
+                paths.add(p)
+    else:
+        try:
+            paths.update(_posix_mounts())
+        except Exception:
+            pass
+    return drive_map(paths)
+
+
 def drive_map(paths, probe=None) -> dict:
     """DriveInfo per unique drive under `paths` — missing/unreadable drives
-    are simply absent; kind comes from hwinfo.seek_penalty (config-persisted)."""
+    are simply absent. The kind (NVMe / SATA SSD / HDD), the physical disk
+    number and the Windows flag come from hwinfo.probe_drive, live — never
+    from the persisted per-letter kind cache. Partitions that share the
+    system disk all carry windows=True (the system disk is the last choice)."""
     probe = probe or shutil.disk_usage
     out: dict = {}
     seen: set = set()
@@ -293,20 +392,66 @@ def drive_map(paths, probe=None) -> dict:
             total, free = int(du.total), int(du.free)
         except OSError:
             continue
-        sp = None
+        info = {}
         try:
             import hwinfo
-            sp = hwinfo.seek_penalty(p)
+            info = hwinfo.probe_drive(p) or {}
         except Exception:
-            sp = None
-        kind = "hdd" if sp is True else ("ssd" if sp is False else "unknown")
-        out[key] = DriveInfo(key, total, free, kind)
+            info = {}
+        kind = str(info.get("kind") or "unknown")
+        if kind not in DRIVE_KINDS:
+            kind = "unknown"
+        out[key] = DriveInfo(key=key, total=total, free=free, kind=kind,
+                             disk=info.get("disk"))
+    # the Windows physical disk: %SystemDrive%'s disk number; partitions
+    # sharing that disk (G on the C-disk) inherit the flag
+    sysdrive = ""
+    sysdisk = None
+    try:
+        import hwinfo
+        sysdrive = hwinfo.system_drive()
+    except Exception:
+        sysdrive = ""
+    if sysdrive:
+        for d in out.values():
+            if d.key.upper() == sysdrive:
+                sysdisk = d.disk
+                break
+    for d in out.values():
+        d.windows = bool(sysdrive and d.key.upper() == sysdrive) \
+            or (sysdisk is not None and d.disk is not None
+                and d.disk == sysdisk)
     return out
+
+
+def apply_drive_settings(drives, settings) -> dict:
+    """Overlay the user's per-drive choices (the drive page) onto the
+    detected DriveInfos. Junk values are ignored — detection stays the
+    baseline and unknown keeps meaning unknown."""
+    for key, d in (drives or {}).items():
+        s = (settings or {}).get(key)
+        if not isinstance(s, dict):
+            continue
+        k = str(s.get("kind") or "").strip().lower()
+        if k in DRIVE_KINDS:
+            d.kind = k
+        d.use = bool(s.get("use", True))
+        d.suspect = bool(s.get("suspect", False))
+        rp = s.get("reserve_pct")
+        if isinstance(rp, (int, float)) and 0 <= float(rp) <= 100:
+            d.reserve_pct = float(rp)
+        if "windows" in s:
+            d.windows = bool(s.get("windows"))
+    return drives
 
 
 # ------------------------------------------------------------- current map
 def _norm(p) -> str:
     return os.path.normcase(os.path.abspath(str(p)))
+
+
+def _root_prefix_matches(ip, rk) -> bool:
+    return ip == rk or ip.startswith(rk + os.sep)
 
 
 def cat_rows(store, items) -> list:
@@ -339,14 +484,50 @@ def cat_rows(store, items) -> list:
         size = 0
         n = 0
         if exists:
-            pref = rk + os.sep
             for ip, it in normed:
-                if ip == rk or ip.startswith(pref):
+                if _root_prefix_matches(ip, rk):
                     size += int(getattr(it, "size_bytes", 0) or 0)
                     n += 1
         rows.append(CatRow(category=cat, root=rp, drive=drive_key(rp) or "",
                            items=n, size=size, exists=exists))
     return rows
+
+
+def cat_titles(store, items) -> list:
+    """One TitleRow per title under a registered root — the atomic units for
+    title-level splitting. Totals match cat_rows exactly: the loose
+    "direct files" card (its path IS the root) counts only its own files and
+    never overlaps with the subfolder titles."""
+    try:
+        roots = list(store.roots() or [])
+    except Exception:
+        roots = []
+    normed = []
+    for it in items or []:
+        ip = str(getattr(it, "path", "") or "")
+        if ip:
+            normed.append((_norm(ip), it))
+    out: list = []
+    seen: set = set()
+    for r in roots:
+        rp = os.path.expandvars(str(r.get("path") or "").strip())
+        if not rp:
+            continue
+        cat = str(r.get("category") or "").strip() \
+            or os.path.basename(rp.rstrip("\\/"))
+        rk = _norm(rp)
+        dedupe = (rk, cat)
+        if dedupe in seen:
+            continue
+        seen.add(dedupe)
+        if not os.path.isdir(rp):
+            continue
+        for ip, it in normed:
+            if _root_prefix_matches(ip, rk):
+                out.append(TitleRow(category=cat, root=rp,
+                                    drive=drive_key(rp) or "",
+                                    size=int(getattr(it, "size_bytes", 0) or 0)))
+    return out
 
 
 # ----------------------------------------- registering a hand-done move
@@ -359,6 +540,16 @@ def same_path(a, b) -> bool:
     """Case/separator/variable-insensitive equality of two paths."""
     try:
         return _normx(a) == _normx(b)
+    except Exception:
+        return False
+
+
+def under_root(path, root) -> bool:
+    """True when path is root itself or lives inside it (case/separator-safe)."""
+    try:
+        rp = _normx(root)
+        pp = _normx(path)
+        return pp == rp or pp.startswith(rp.rstrip(os.sep) + os.sep)
     except Exception:
         return False
 
@@ -408,88 +599,102 @@ def root_move_check(old, new, other_paths=()):
     return blockers, warnings
 
 
-# ------------------------------------------------------------- suggestions
-def pick_target(drives, tier, exclude_keys, total):
-    """Best drive of `tier` for `total` bytes (respecting the tier's
-    headroom), skipping the drives the category already sits on.
-    Returns (key, best_free, need_with_best) — key None means either no
-    drive of that tier exists (best_free 0) or none has enough space."""
-    exclude = set(exclude_keys or ())
-    cands = [(k, d) for k, d in (drives or {}).items()
-             if d.kind == tier and k not in exclude]
-    if not cands:
-        return None, 0, total
-    ratio = SSD_HEADROOM_RATIO if tier == "ssd" else HDD_HEADROOM_RATIO
-    cands.sort(key=lambda kv: kv[1].free, reverse=True)
-    best_free = cands[0][1].free
-    need = total + int(cands[0][1].total * ratio)
-    for k, d in cands:
-        if d.free >= total + int(d.total * ratio):
-            return k, best_free, need
-    return None, best_free, need
+# ------------------------------------------------------------- preferences
+def _prefers_fast(prof) -> bool:
+    """Speed matters: SATA SSD or NVMe — and the Windows disk comes last."""
+    return prof.speed == "high"
 
 
-def _spread_verdict(drive_keys, drives, prof, total):
-    """A category spread over several drives: answer the user's actual
-    question — "where do ALL files of this category belong?" — with one
-    consolidation target instead of a dead-end warning. The preferred tier
-    is tried first (any drive of that tier, keeping its headroom); if
-    nothing of that tier fits, the current drive with the most free space
-    is the fallback so the pieces at least end up in one place; if even
-    that cannot hold the category, the verdict is an honest nospace.
-    Returns (kind, chip, target, reasons)."""
-    labels = "، ".join(drive_label(k) for k in drive_keys)
-    spread_note = T("این دسته روی چند درایو پخش است ({0}) — همه‌ی بخش‌ها را "
-                    "روی یک درایو یک‌جا کن؛ بعد از انتقالِ دستی، مکان تازه‌ی "
-                    "هر ریشه را با «📍 مکان تازه را ثبت کن» معرفی کن.") \
-        .format(labels)
-    infos = [(k, drives[k]) for k in drive_keys if k in (drives or {})]
-    tier = tier_of(prof)
-    tier_txt = "SSD" if tier == "ssd" else T("دیسک مکانیکی (HDD)")
-    no_tier = ""
-    if tier in ("ssd", "hdd"):
-        k, best_free, need = pick_target(drives, tier, [], total)
-        if k:
-            return ("move", _chip_move(k), k,
-                    [T("همه‌ی فایل‌های این دسته بهتر است روی {0} ({1}) یک‌جا "
-                       "شوند — مدیریت‌اش ساده‌تر می‌شود و دیگر دنبالِ "
-                       "تکه‌هایش روی درایوهای مختلف نمی‌گردی.")
-                     .format(drive_label(k), tier_txt),
-                     spread_note])
-        no_tier = (T("درایوی از نوع پیشنهادی ({0}) با جای کافی پیدا نشد "
-                     "(لازم حدود {1})").format(tier_txt, _size(need))
-                   if best_free else
-                   T("درایوی از نوع پیشنهادی ({0}) روی این سیستم نیست یا "
-                     "جای کافی ندارد").format(tier_txt))
-    # fallback (and the whole "any" tier): consolidate onto the current
-    # drive with the most free space — one place beats several
-    if infos:
-        k, d = max(infos, key=lambda kv: kv[1].free)
-        if d.free >= total + int(d.total * HDD_HEADROOM_RATIO):
-            if no_tier:
-                why = T("{0} — فعلاً همه‌ی بخش‌ها را روی {1} یک‌جا کن تا "
-                        "حداقل همه‌چیز یک‌جا باشد.").format(no_tier,
-                                                            drive_label(k))
-            else:
-                why = T("مهم نیست کدام نوع درایو باشد — همه‌ی بخش‌ها را روی "
-                        "{0} (بیشترین فضای خالی بین درایوهای فعلی) یک‌جا کن.") \
-                    .format(drive_label(k))
-            return ("move", _chip_move(k), k,
-                    [why, spread_note])
-        return ("nospace", _chip_nospace(), "",
-                [T("هیچ درایوی جای کافی برای یک‌جا کردنِ این دسته ندارد — "
-                   "لازم حدود {0}، بیشترین خالیِ درایوهای فعلی {1}.")
-                 .format(_size(total + int(d.total * HDD_HEADROOM_RATIO)),
-                         _size(d.free)),
-                 spread_note])
-    return ("warn", _chip_spread(), "", [spread_note])
+def _prefers_hdd(prof) -> bool:
+    """Easy-to-re-download and rarely-used data belongs on a spinning disk."""
+    return prof.usage == "archive" or (prof.speed == "any"
+                                       and prof.replace == "easy")
 
 
+def _suspect_forbidden(prof) -> bool:
+    """Irreplaceable / hard-to-re-download data never touches a suspect drive."""
+    return prof.replace in ("irreplaceable", "hard")
+
+
+def _eligible(d: DriveInfo, prof, pin: str) -> "tuple[bool, str]":
+    """(eligible, rule) — rule names the hard law that excludes the drive:
+    "use" (switched off) or "suspect" (refuses hard data). A manual pin
+    outranks the suspect rule (both are the user's own decisions); the
+    off switch outranks everything."""
+    if not d.use:
+        return False, BLOCK_USE
+    if pin and str(prof.pin or "") == pin:
+        return True, ""
+    if d.suspect and _suspect_forbidden(prof):
+        return False, BLOCK_SUSPECT
+    return True, ""
+
+
+def _drive_rank(d: DriveInfo, prof) -> tuple:
+    """Preference score of one eligible drive (lower = better).
+    Class first (the tier's media), then the Windows disk demotion, then
+    suspect, then how much data would actually move, then roominess."""
+    if _prefers_fast(prof):
+        cls = 0 if (d.is_fast() and not d.windows) \
+            else (1 if d.is_fast() else 2)
+    elif _prefers_hdd(prof):
+        cls = 0 if d.kind == "hdd" else 1
+    else:
+        cls = 0                      # irreplaceable / flexible: churn decides
+    win = 1 if d.windows else 0
+    susp = 2 if d.suspect else 0
+    return (cls, win, susp)
+
+
+def _rank_drives(drives, prof, size, on, remaining, pin=""):
+    """Eligible drives of one category, best first. `on` maps drive -> bytes
+    the category already has there; ties prefer less data movement, then the
+    roomier drive. Roomless drives stay in the list: they can still host
+    stays when a category splits."""
+    scored = []
+    for k, d in (drives or {}).items():
+        ok, _rule = _eligible(d, prof, k)
+        if not ok:
+            continue
+        churn = size - on.get(k, 0)
+        room = remaining.get(k, 0) - churn
+        scored.append((k, _drive_rank(d, prof) + (churn, -room)))
+    scored.sort(key=lambda kv: kv[1])
+    return [k for k, _s in scored]
+
+
+def _blocked_rule(drives, prof, missing, movable):
+    """Which law is to blame when `missing` bytes fit nowhere eligible? The
+    first rule that, lifted, would have found room for them — in the order
+    the hard rules are written. Returns a BLOCK_* code."""
+    if not drives:
+        return BLOCK_UNKNOWN
+    need = missing
+    for k, d in (drives or {}).items():
+        if not d.use:
+            raw = d.free + movable.get(k, 0) - d.reserve()
+            if raw >= need:
+                return BLOCK_USE
+    for k, d in (drives or {}).items():
+        if d.use and d.suspect and _suspect_forbidden(prof) \
+                and str(prof.pin or "") != k:
+            raw = d.free + movable.get(k, 0) - d.reserve()
+            if raw >= need:
+                return BLOCK_SUSPECT
+    for k, d in (drives or {}).items():
+        if d.use and not (d.suspect and _suspect_forbidden(prof)):
+            raw = d.free + movable.get(k, 0)
+            if raw >= need:
+                return BLOCK_RESERVE
+    return BLOCK_CAPACITY
+
+
+# ----------------------------------------------------------------- chips
 # chips translate at CALL time — module-level T(...) constants would freeze
 # the first import's language (Persian users could get English chips)
 
 
-def _chip_ok():
+def _chip_stay():
     return T("✓ همین‌جا درست است")
 
 
@@ -497,295 +702,25 @@ def _chip_move(key):
     return T("→ ببر به {0}").format(drive_label(key))
 
 
+def _chip_split():
+    return T("⇄ بین چند درایو تقسیم می‌شود")
+
+
+def _chip_unplaced():
+    return T("⚠ بخشی از آن جا نمی‌شود")
+
+
 def _chip_warn():
     return T("⚠ جابه‌جا نشود")
-
-
-def _chip_nospace():
-    return T("⚠ جای کافی نیست")
-
-
-def _chip_spread():
-    return T("• روی چند درایو است")
 
 
 def _chip_offline():
     return T("⚠ مسیر در دسترس نیست")
 
 
-def _min_shortfall(drives, tier, total):
-    """Smallest extra free space that would make `total` fit on some drive
-    (of `tier` when given, else any kind), keeping that drive's headroom.
-    Returns (shortfall, key) — (0, "") when no candidate drive exists."""
-    cands = [(k, d) for k, d in (drives or {}).items()
-             if not tier or d.kind == tier]
-    if not cands:
-        return 0, ""
-    best, key = None, ""
-    for k, d in cands:
-        ratio = SSD_HEADROOM_RATIO if d.kind == "ssd" else HDD_HEADROOM_RATIO
-        sf = total + int(d.total * ratio) - d.free
-        if best is None or sf < best:
-            best, key = sf, k
-    return max(int(best), 0), key
-
-
-def _finish(cat, kind, chip, target, reasons, drives, tier, total) -> Advice:
-    """Build the Advice; a nospace verdict gets the honest shortfall line —
-    the least extra free space, measured on the drive where it would make
-    this category fit."""
-    if kind == "nospace":
-        sf, key = _min_shortfall(drives, tier if tier in ("ssd", "hdd")
-                                 else None, total)
-        if sf > 0 and key:
-            reasons.append(T("برای اینکه این دسته جا شود، حدود {0} فضای "
-                             "خالیِ بیشتر روی {1} لازم است.")
-                           .format(_size(sf), drive_label(key)))
-        return Advice(cat, kind, chip, target, reasons, sf, key)
-    return Advice(cat, kind, chip, target, reasons)
-
-
-def _analyze_one(cat, crows, drives, profiles) -> Advice:
-    """Verdict for one category — the per-category rules, pure dict/dataclass
-    math, cheap enough to re-run on every answer change. `drives` may carry
-    plan-adjusted free space (see plan())."""
-    drives = drives or {}
-    prof = profile_for(cat, profiles)
-    tier = tier_of(prof)
-    total = sum(r.size for r in crows)
-    missing = [r for r in crows if not r.exists]
-    if missing:
-        reasons = [T("مسیرِ «{0}» الان در دسترس نیست (درایو وصل نیست؟) — "
-                     "وصلش کن و «بررسی و تحلیل دوباره» را بزن.").format(m.root)
-                   for m in missing]
-        return _finish(cat, "warn", _chip_offline(), "", reasons,
-                       drives, tier, total)
-    if prof.depends in ("yes", "unknown"):
-        reasons = [T("این دسته به برنامه‌ی دیگری وابسته است (بازیِ نصب‌شده، "
-                     "مدل‌های Ollama/ComfyUI، تورنتِ در حال اشتراک‌گذاری و…) — "
-                     "بعد از جابه‌جایی ممکن است از کار بیفتد. جابه‌جا نکن؛ یا "
-                     "اگر مطمئنی، همین‌جا «نه» را انتخاب کن.")]
-        return _finish(cat, "warn", _chip_warn(), "", reasons,
-                       drives, tier, total)
-    drive_keys: list = []
-    for r in crows:
-        if r.drive and r.drive not in drive_keys:
-            drive_keys.append(r.drive)
-    if len(drive_keys) > 1:
-        kind, chip, target, reasons = _spread_verdict(
-            drive_keys, drives, prof, total)
-        if prof.replace == "irreplaceable":
-            reasons.append(T("جابه‌جایی پشتیبان نیست — برای داده‌ی "
-                             "جایگزین‌ناپذیر، دو نسخه روی دو دیسک فیزیکیِ "
-                             "جدا نگه دار."))
-        # the spread fallback already tried any current drive — the shortfall
-        # is measured against every drive, not just the preferred tier
-        return _finish(cat, kind, chip, target, reasons, drives, None, total)
-    cur = drive_keys[0] if drive_keys else ""
-    cur_info = drives.get(cur)
-    kind = "ok"
-    chip = _chip_ok()
-    target = ""
-    reasons: list = []
-    if cur_info is None:
-        reasons.append(T("نوع و فضای درایو فعلی خوانده نشد — "
-                         "«بررسی و تحلیل دوباره» را بزن."))
-    elif tier == "ssd":
-        if cur_info.kind == "ssd":
-            reasons.append(T("روی SSD است — سرعتِ لازم برای این دسته "
-                             "تامین است."))
-            if cur_info.total and \
-                    cur_info.free / cur_info.total < SSD_HEADROOM_RATIO:
-                reasons.append(T("فضای خالیِ این SSD کم است ({0} از {1}) — "
-                                 "با جابه‌جا کردن دسته‌های آرشیوی یا "
-                                 "کم‌استفاده می‌توانی جا آزاد کنی.")
-                               .format(_size(cur_info.free),
-                                       _size(cur_info.total)))
-        else:
-            k, best_free, need = pick_target(drives, "ssd", drive_keys, total)
-            if k:
-                kind, chip, target = "move", _chip_move(k), k
-                reasons.append(T("سرعت برای این دسته مهم است — روی SSD "
-                                 "بارگذاری و اجرا محسوس‌تر سریع است."))
-                if cur_info.kind == "unknown":
-                    reasons.append(T("نوع درایو فعلی تشخیص داده نشد؛ این "
-                                     "پیشنهاد فقط از روی پاسخ‌های تو است."))
-            elif best_free:
-                kind, chip = "nospace", _chip_nospace()
-                reasons.append(T("SSD‌ای با جای کافی پیدا نشد — لازم حدود "
-                                 "{0} (با {1}٪ حاشیه)، بیشترین خالیِ SSDها "
-                                 "{2}.").format(_size(need),
-                                                _pct(SSD_HEADROOM_RATIO),
-                                                _size(best_free)))
-            else:
-                reasons.append(T("SSD‌ای روی این سیستم پیدا نشد؛ "
-                                 "همین‌جا بماند."))
-    elif tier == "hdd":
-        if cur_info.kind == "hdd":
-            reasons.append(T("روی دیسک مکانیکی است؛ برای این دسته کافی است."))
-        elif cur_info.kind == "ssd" and total < SSD_FREE_GAIN_MIN:
-            reasons.append(T("حجمش حدود {0} است — جابه‌جایی سود محسوسی "
-                             "برای SSD ندارد.").format(_size(total)))
-        elif cur_info.kind == "ssd":
-            k, best_free, need = pick_target(drives, "hdd", drive_keys, total)
-            if k:
-                kind, chip, target = "move", _chip_move(k), k
-                reasons.append(T("این دسته به سرعت SSD نیاز ندارد — بردنش "
-                                 "به دیسک مکانیکی حدود {0} از SSD آزاد "
-                                 "می‌کند.").format(_size(total)))
-            elif best_free:
-                kind, chip = "nospace", _chip_nospace()
-                reasons.append(T("دیسک مکانیکی‌ای با جای کافی پیدا نشد — "
-                                 "لازم حدود {0}، بیشترین خالی {1}.")
-                               .format(_size(need), _size(best_free)))
-            else:
-                reasons.append(T("دیسک مکانیکی‌ای پیدا نشد؛ همین‌جا بماند."))
-        else:
-            reasons.append(T("نوع درایو فعلی تشخیص داده نشد؛ تا وقتی "
-                             "مشخص نیست، همین‌جا بماند."))
-    else:  # tier "any"
-        moved = False
-        if (cur_info.kind == "ssd" and total >= SSD_FREE_GAIN_MIN
-                and prof.speed == "any"):
-            k, best_free, need = pick_target(drives, "hdd", drive_keys, total)
-            if k:
-                kind, chip, target = "move", _chip_move(k), k
-                reasons.append(T("به سرعت SSD نیاز ندارد — بردنش به دیسک "
-                                 "مکانیکی حدود {0} از SSD آزاد می‌کند.")
-                               .format(_size(total)))
-                moved = True
-        if not moved:
-            reasons.append(T("مهم نیست کجا باشد — همین‌جا خوب است."))
-    if prof.replace == "irreplaceable":
-        reasons.append(T("جابه‌جایی پشتیبان نیست — برای داده‌ی "
-                         "جایگزین‌ناپذیر، دو نسخه روی دو دیسک فیزیکیِ "
-                         "جدا نگه دار."))
-    return _finish(cat, kind, chip, target, reasons, drives, tier, total)
-
-
-def analyze(rows, drives, profiles) -> list:
-    """Single-shot verdict per category — every category sees the raw drive
-    state, with no sequencing between categories. The dialog uses plan(),
-    which threads one global space budget through these same rules."""
-    grouped: dict = {}
-    for r in rows or []:
-        grouped.setdefault(r.category, []).append(r)
-    return [_analyze_one(cat, crows, drives, profiles)
-            for cat, crows in grouped.items()]
-
-
-def plan(rows, drives, profiles):
-    """The whole-library answer to "where does every category go?" — the
-    single-shot verdicts decide the order, then every suggested move is
-    placed sequentially, each seeing the space the earlier plan steps
-    consumed and freed. Phases make room before taking it:
-      0. moves that free an SSD (archives onto HDDs) — they unlock space
-      1. everything else suggested to move (bigger categories pick first)
-      2. what did not fit — re-checked once every free is applied, so an
-         earlier step can still turn a "nospace" into a target
-    Returns (advices in the rows' category order, PlanReport) — the report
-    carries per-drive incoming/freed bytes and the deficit (the free space
-    still missing, per drive and in total) so the UI can draw the plan.
-    Pure math over the current map: still read-only, still cheap enough
-    to re-run on every answer change."""
-    grouped: dict = {}
-    for r in rows or []:
-        grouped.setdefault(r.category, []).append(r)
-    drives = drives or {}
-    base = {cat: _analyze_one(cat, crows, drives, profiles)
-            for cat, crows in grouped.items()}
-    sizes = {cat: sum(r.size for r in crows)
-             for cat, crows in grouped.items()}
-
-    def _phase(cat):
-        a = base[cat]
-        if a.kind == "nospace":
-            return 2
-        if a.kind != "move":
-            return -1          # ok / warn never interact with the budget
-        tgt = drives.get(a.target)
-        on_ssd = any(drives.get(r.drive) is not None
-                     and drives[r.drive].kind == "ssd" for r in grouped[cat])
-        return 0 if (tgt is not None and tgt.kind == "hdd" and on_ssd) else 1
-
-    order = sorted(grouped, key=lambda c: (_phase(c), -sizes[c]))
-    freed: dict = {}
-    incoming: dict = {}
-    out: dict = {}
-    for cat in order:
-        if _phase(cat) < 0:
-            out[cat] = base[cat]
-            continue
-        eff = {k: DriveInfo(k, d.total,
-                            max(d.free + freed.get(k, 0) - incoming.get(k, 0),
-                                0), d.kind)
-               for k, d in drives.items()}
-        a = _analyze_one(cat, grouped[cat], eff, profiles)
-        if a.kind == "move" and a.target:
-            on_target = sum(r.size for r in grouped[cat]
-                            if r.drive == a.target)
-            incoming[a.target] = (incoming.get(a.target, 0)
-                                  + sizes[cat] - on_target)
-            for r in grouped[cat]:
-                if r.drive and r.drive != a.target:
-                    freed[r.drive] = freed.get(r.drive, 0) + r.size
-        out[cat] = a
-
-    # coherence pass: an unplaced category was measured before later plan
-    # steps possibly shrank (or freed) its drive — re-measure every nospace
-    # against the finished plan until stable, so the per-category shortfall
-    # always matches the panel total. A re-check may even turn a nospace
-    # into a move when earlier steps freed just enough space. Placed
-    # categories are never un-placed, so this terminates.
-    def _eff_now():
-        return {k: DriveInfo(k, d.total,
-                             max(d.free + freed.get(k, 0)
-                                 - incoming.get(k, 0), 0), d.kind)
-                for k, d in drives.items()}
-
-    for _round in range(len(grouped) + 1):
-        newly_placed = False
-        for cat in order:
-            if out[cat].kind != "nospace":
-                continue
-            fresh = _analyze_one(cat, grouped[cat], _eff_now(), profiles)
-            if fresh.kind == "move" and fresh.target:
-                on_target = sum(r.size for r in grouped[cat]
-                                if r.drive == fresh.target)
-                incoming[fresh.target] = (incoming.get(fresh.target, 0)
-                                          + sizes[cat] - on_target)
-                for r in grouped[cat]:
-                    if r.drive and r.drive != fresh.target:
-                        freed[r.drive] = freed.get(r.drive, 0) + r.size
-                out[cat] = fresh
-                newly_placed = True
-        if not newly_placed:
-            eff = _eff_now()       # frozen: nothing moves past this point
-            for cat in order:
-                if out[cat].kind == "nospace":
-                    out[cat] = _analyze_one(cat, grouped[cat], eff, profiles)
-            break
-
-    demands = {}
-    for cat in order:
-        a = out[cat]
-        if a.kind == "nospace" and a.deficit_drive:
-            demands[a.deficit_drive] = (
-                demands.get(a.deficit_drive, 0)
-                + a.deficit + _eff_now()[a.deficit_drive].free)
-
-    def _left(key):
-        d = drives.get(key)
-        if d is None:
-            return 0
-        return max(d.free + freed.get(key, 0) - incoming.get(key, 0), 0)
-
-    by_drive = {k: max(v - _left(k), 0) for k, v in demands.items()}
-    report = PlanReport(
-        incoming=dict(incoming), freed=dict(freed),
-        deficit=sum(by_drive.values()),
-        deficit_by_drive={k: v for k, v in by_drive.items() if v > 0})
-    return [out[c] for c in grouped], report
+def _fa_num(n) -> str:
+    from scanner import fa
+    return fa(int(n))
 
 
 def _size(n) -> str:
@@ -799,6 +734,507 @@ def _size(n) -> str:
     return T("{0} بایت").format(n)
 
 
-def _pct(ratio) -> str:
-    from scanner import fa
-    return fa(int(round(ratio * 100)))
+def _blocked_text(rule) -> str:
+    """The named law behind a deficit — each byte counted once gets a reason."""
+    return {
+        BLOCK_USE: T("مانع: درایوی برای کتابخانه غیرفعال شده است."),
+        BLOCK_SUSPECT: T("مانع: داده‌ی جایگزین‌ناپذیر یا سخت‌دانلود روی درایو "
+                         "مشکوک نمی‌رود."),
+        BLOCK_RESERVE: T("مانع: فضای رزروِ درایوها."),
+        BLOCK_CAPACITY: T("مانع: فضای خالیِ هیچ درایوی به اندازه‌ی باقی‌مانده "
+                          "نیست."),
+        BLOCK_UNKNOWN: T("فضای درایوها خوانده نشد — «🔄 بررسی و تحلیل دوباره» "
+                         "را بزن."),
+    }.get(rule) or ""
+
+
+def _place_reasons(prof, d, lands, reasons):
+    """Why this destination — the rules behind the verdict, card-worthy
+    line first."""
+    moved_in = sum(int(v) for v in (lands or {}).values())
+    if d is not None:
+        if _prefers_fast(prof) and d.is_fast():
+            if d.windows:
+                reasons.insert(0, T("درایو سریعِ غیرویندوزیِ دیگری جای کافی "
+                                    "نداشت — {0} بهترین گزینه‌ی باقی‌مانده "
+                                    "است.").format(drive_label(d.key)))
+            else:
+                reasons.insert(0, T("سرعت برای این دسته مهم است — {0} این "
+                                    "سرعت را می‌دهد.").format(drive_label(d.key)))
+        elif _prefers_hdd(prof) and d.kind == "hdd":
+            if d.suspect:
+                reasons.insert(0, T("دیسک مکانیکی سالمی با جای کافی نبود — "
+                                    "درایو مشکوک فقط برای داده‌ی آسان‌دانلود "
+                                    "مجاز است و چیزی بهتر نمانده است."))
+            else:
+                reasons.insert(0, T("این دسته به سرعت نیاز ندارد — روی دیسک "
+                                    "مکانیکی درست است و درایوهای سریع برای "
+                                    "کارهای سریع خالی می‌مانند."))
+        elif d.suspect:
+            reasons.insert(0, T("هیچ درایو سالمی جای کافی نداشت — {0} تنها "
+                                "گزینه‌ی باقی‌مانده بود.")
+                           .format(drive_label(d.key)))
+        elif prof.replace == "irreplaceable":
+            reasons.insert(0, T("جایگزین‌ناپذیر — روی درایوی سالم نشسته "
+                                "است."))
+        else:
+            reasons.insert(0, T("این مقصد کمترین جابه‌جایی داده را دارد."))
+    if moved_in > 0:
+        reasons.append(T("حجمی که باید جابه‌جا شود: {0}.").format(_size(moved_in)))
+    if prof.replace == "irreplaceable":
+        reasons.append(T("جابه‌جایی پشتیبان نیست — برای داده‌ی "
+                         "جایگزین‌ناپذیر، دو نسخه روی دو دیسک فیزیکیِ "
+                         "جدا نگه دار."))
+    return reasons
+
+
+# ---------------------------------------------------------------- placement
+@dataclass
+class _Placement:
+    lands: dict = field(default_factory=dict)     # drive -> net arriving
+    out: dict = field(default_factory=dict)       # drive -> leaving
+    rows: dict = field(default_factory=dict)      # (src, dst) -> bytes
+    assigns: list = field(default_factory=list)   # (TitleRow, dst) moved
+    stays: set = field(default_factory=set)       # drives keeping some titles
+    stays_bytes: dict = field(default_factory=dict)  # drive -> stayed bytes
+    unplaced: list = field(default_factory=list)  # TitleRow with no place
+    blocked_by: str = ""
+
+
+def _distribute(titles, chosen, remaining):
+    """Fill `chosen` drives with WHOLE titles, preference order first, each
+    drive until its room runs out; titles already on a chosen drive stay
+    (they cost nothing). `remaining` is mutated: a drive's future capacity
+    loses both the net arrivals and the bytes that will now never leave it
+    (the stays)."""
+    p = _Placement()
+    pool = sorted(titles, key=lambda t: -int(t.size))
+    assigned = [False] * len(pool)
+    chosen_set = set(chosen or ())
+    # titles already on a chosen drive keep their place — zero cost
+    for i, t in enumerate(pool):
+        if t.drive in chosen_set:
+            assigned[i] = True
+            p.stays.add(t.drive)
+            p.stays_bytes[t.drive] = p.stays_bytes.get(t.drive, 0) + int(t.size)
+    # then fill the drives in order with the biggest titles that fit
+    for k in chosen or []:
+        room = int(remaining.get(k, 0))
+        for i, t in enumerate(pool):
+            if assigned[i] or t.size > room:
+                continue
+            assigned[i] = True
+            room -= t.size
+            p.lands[k] = p.lands.get(k, 0) + t.size
+            p.stays.add(k)
+            if t.drive and t.drive != k:
+                p.out[t.drive] = p.out.get(t.drive, 0) + t.size
+            p.rows[(t.drive, k)] = p.rows.get((t.drive, k), 0) + t.size
+            p.assigns.append((t, k))
+        remaining[k] = room - p.stays_bytes.get(k, 0)
+    p.unplaced = [t for i, t in enumerate(pool) if not assigned[i]]
+    return p
+
+
+def _unify(titles, target):
+    """Whole category onto one drive — the titles already there stay."""
+    p = _Placement()
+    for t in titles:
+        if t.drive == target:
+            p.stays.add(target)
+            p.stays_bytes[target] = p.stays_bytes.get(target, 0) + int(t.size)
+            continue
+        p.lands[target] = p.lands.get(target, 0) + int(t.size)
+        if t.drive:
+            p.out[t.drive] = p.out.get(t.drive, 0) + int(t.size)
+            p.rows[(t.drive, target)] = \
+                p.rows.get((t.drive, target), 0) + int(t.size)
+        p.assigns.append((t, target))
+    return p
+
+
+def _place_one(cat, prof, titles, drives, remaining, on, movable, total):
+    """The final-layout verdict for one movable category.
+
+    Whole-on-one-drive first (a manual pin picks the drive); only when no
+    eligible drive can hold the category does it split at title level across
+    the fewest drives — and only titles that fit NOWHERE count into the
+    deficit, each byte exactly once, with the blocking rule named."""
+    reasons: list = []
+    pin = str(prof.pin or "")
+    pin_ok = bool(pin) and pin in (drives or {}) and drives[pin].use
+    if pin and not pin_ok:
+        reasons.append(T("درایوِ انتخاب دستی تو ({0}) پیدا نشد یا برای "
+                         "کتابخانه غیرفعال است — قانون‌های خودکار جای آن "
+                         "را گرفتند.").format(drive_label(pin)))
+    ranked = _rank_drives(drives, prof, total, on, remaining,
+                          pin if pin_ok else "")
+    # A category landing on k frees only the OTHER movable bytes there — its
+    # own bytes stay. The on-drive terms cancel out of the fit test, so the
+    # test is against the WHOLE size, and landing consumes exactly total
+    # (stays leave the freeable pool, arrivals consume the free space).
+    if pin_ok and remaining.get(pin, 0) >= total:
+        p = _unify(titles, pin)
+        remaining[pin] -= total
+        a = Advice(cat, "stay" if not p.lands.get(pin) else "move",
+                   _chip_stay() if not p.lands.get(pin) else _chip_move(pin),
+                   pin, [T("انتخاب دستی تو: این دسته باید روی {0} باشد.")
+                         .format(drive_label(pin))],
+                   p.lands)
+        _place_reasons(prof, drives.get(pin), p.lands, a.reasons)
+        return a, p
+
+    target = None
+    for k in ranked:
+        if (not pin_ok or k != pin) and remaining.get(k, 0) >= total:
+            target = k
+            break
+    if target is not None:
+        p = _unify(titles, target)
+        remaining[target] -= total
+        kind = "move" if p.lands.get(target) else "stay"
+        chip = _chip_stay() if kind == "stay" else _chip_move(target)
+        a = Advice(cat, kind, chip, target, list(reasons), p.lands)
+        _place_reasons(prof, drives.get(target), p.lands, a.reasons)
+        if kind == "stay":
+            a.reasons.insert(0, T("همین‌جا درست است — نیازهای این دسته "
+                                  "برآورده است."))
+        elif on.get(target, 0) > 0:
+            a.reasons.insert(1, T("{0} از این دسته همین حالا روی {1} است — "
+                                  "فقط {2} باید جابه‌جا شود.")
+                             .format(_size(on.get(target, 0)),
+                                     drive_label(target),
+                                     _size(p.lands.get(target, 0))))
+        return a, p
+
+    # nothing holds the category whole — split at title level
+    # drives that already host parts stay in the set (stays cost nothing);
+    # room is then topped up from the roomiest eligible drives so the
+    # category spreads over the FEWEST drives
+    chosen: list = []
+    if pin_ok:
+        chosen.append(pin)
+    chosen += [k for k in ranked if on.get(k, 0) > 0 and k not in chosen]
+    acc = sum(remaining.get(k, 0) for k in chosen)
+    for k in sorted((k for k in ranked if k not in chosen),
+                    key=lambda k: -remaining.get(k, 0)):
+        if acc >= total and chosen:
+            break
+        if remaining.get(k, 0) <= 0:
+            continue
+        chosen.append(k)
+        acc += remaining.get(k, 0)
+    p = _distribute(titles, chosen, remaining)
+    deficit = sum(int(t.size) for t in p.unplaced)
+    if not p.lands and not deficit:
+        # the current spread already IS the optimal layout — nothing moves
+        a = Advice(cat, "stay", _chip_stay(), "",
+                   [T("پخشِ فعلی این دسته همان چیدمان درست است — هیچ عنوانی "
+                      "جابه‌جا نمی‌شود.")], p.lands)
+        return a, p
+    kind = "split"
+    chip = _chip_split()
+    if deficit:
+        kind = "unplaced"
+        chip = _chip_unplaced() if deficit < total \
+            else T("⚠ هیچ جایی برای این دسته نیست")
+        rule = _blocked_rule(drives, prof, deficit, movable)
+        p.blocked_by = rule
+        reasons.append(T("{0} از عناوین این دسته روی هیچ درایو مجازی جا "
+                         "نمی‌شود ({1}).").format(_size(deficit),
+                                                  _blocked_text(rule)))
+    elif pin_ok:
+        reasons.append(T("روی {0} کامل جا نشد — بقیه در سطح عنوان تقسیم شد.")
+                       .format(drive_label(pin)))
+    if len(p.stays | set(p.lands)) > 1:
+        reasons.insert(0, T("روی هیچ درایوی کامل جا نمی‌شود — بین {0} درایو "
+                            "در سطح عنوان تقسیم شد؛ هیچ عنوانی دو تکه "
+                            "نمی‌شود.").format(_fa_num(len(p.stays | set(p.lands)))))
+    for k in sorted(p.lands, key=lambda x: -p.lands[x]):
+        if p.lands[k]:
+            reasons.append(T("{0} به {1} می‌آید.").format(_size(p.lands[k]),
+                                                          drive_label(k)))
+    a = Advice(cat, kind, chip, "", reasons, p.lands, deficit,
+               p.blocked_by)
+    return a, p
+
+
+def _place_order(grouped, profiles, sizes):
+    """Placement order: pinned (manual) categories first, then irreplaceable,
+    then speed-important, then the rest — bigger categories pick first."""
+    def bucket(cat):
+        prof = profile_for(cat, profiles)
+        if prof.pin:
+            return 0
+        if prof.replace == "irreplaceable":
+            return 1
+        if prof.speed == "high":
+            return 2
+        return 3
+    return sorted(grouped, key=lambda c: (bucket(c), -sizes.get(c, 0), c))
+
+
+def _carrying_order(assigns, drives):
+    """Suggested manual carrying order, simulated against the REAL free
+    space: at every moment only what fits in the destination is carried,
+    title by title — so a swap between two almost-full drives flows without
+    a staging drive when the titles allow it. A deadlock reports the least
+    temporary space that would break it (the smallest title still waiting)
+    and a drive that could host it right now. Returns (steps, stuck, temp,
+    temp_drive)."""
+    free = {k: int(d.free) for k, d in (drives or {}).items()}
+    pending = [(t, dst) for t, dst in assigns or [] if t.drive != dst]
+    pending.sort(key=lambda x: -int(x[0].size))
+    steps: list = []
+    while True:
+        moved = False
+        still = []
+        for t, dst in pending:
+            if int(t.size) <= free.get(dst, 0):
+                free[dst] = free.get(dst, 0) - int(t.size)
+                if t.drive:
+                    free[t.drive] = free.get(t.drive, 0) + int(t.size)
+                steps.append(MoveStep(t.category, t.drive, dst, int(t.size)))
+                moved = True
+            else:
+                still.append((t, dst))
+        pending = still
+        if not moved or not pending:
+            break
+    stuck = bool(pending)
+    temp_needed = 0
+    temp_drive = ""
+    if stuck:
+        temp_needed = min(int(t.size) for t, _d in pending)
+        cands = sorted(((k, v) for k, v in free.items()), key=lambda kv: -kv[1])
+        if cands and cands[0][1] >= temp_needed:
+            temp_drive = cands[0][0]
+    return steps, stuck, temp_needed, temp_drive
+
+
+def _merge_steps(steps):
+    """Merge consecutive steps of the same category over the same
+    source->destination into one line (the title-by-title simulation
+    naturally produces bursts)."""
+    out: list = []
+    for s in steps or []:
+        if out and out[-1].category == s.category \
+                and out[-1].src == s.src and out[-1].dst == s.dst:
+            out[-1].size += s.size
+        else:
+            out.append(MoveStep(s.category, s.src, s.dst, s.size))
+    return out
+
+
+def _force_stay(cat, prof, titles, drives, movable):
+    """Last resort of the coherence pass: every title keeps its current
+    drive when the hard rules allow it; titles whose drive is not eligible
+    (off / suspect-forbidden) have no place and count into the deficit."""
+    p = _Placement()
+    reasons = [T("چیدمان به این دسته اجازه‌ی جابه‌جایی نمی‌دهد — سر جایش "
+                 "می‌ماند تا فضای درایوها اجازه دهد.")]
+    for t in titles or []:
+        d = (drives or {}).get(t.drive)
+        ok = d is not None and _eligible(d, prof, t.drive)[0]
+        if ok:
+            p.stays.add(t.drive)
+            p.stays_bytes[t.drive] = p.stays_bytes.get(t.drive, 0) + int(t.size)
+        else:
+            p.unplaced.append(t)
+    deficit = sum(int(t.size) for t in p.unplaced)
+    kind, chip = "stay", _chip_stay()
+    if deficit:
+        kind = "unplaced"
+        chip = _chip_unplaced() if deficit < sum(int(t.size)
+                                                 for t in titles or []) \
+            else T("⚠ هیچ جایی برای این دسته نیست")
+        rule = _blocked_rule(drives, prof, deficit, movable)
+        p.blocked_by = rule
+        reasons.append(T("{0} از عناوین این دسته روی هیچ درایو مجازی جا "
+                         "نمی‌شود ({1}).").format(_size(deficit),
+                                                  _blocked_text(rule)))
+    return Advice(cat, kind, chip, "", reasons, dict(p.lands), deficit,
+                  p.blocked_by), p
+
+
+def relayout(rows, titles, drives, profiles):
+    """The whole-library answer: "if we laid every category out from scratch,
+    where would each one belong, and what does it take to get there?"
+
+    Every movable library byte is treated as picked up: a drive's capacity
+    for the library is its free space plus the movable bytes it hosts, minus
+    the reserve. Path-dependent and offline categories are fixed — they free
+    nothing and never move. Returns (advices in the rows' category order,
+    LayoutReport). Pure math over cached data: read-only, cheap enough to
+    run on every Analyze press."""
+    grouped: dict = {}
+    for r in rows or []:
+        grouped.setdefault(r.category, []).append(r)
+    drives = drives or {}
+    profiles = profiles or {}
+    trows: dict = {}
+    for t in titles or []:
+        trows.setdefault(t.category, []).append(t)
+
+    sizes: dict = {}
+    on: dict = {}
+    for cat, crows in grouped.items():
+        sizes[cat] = sum(int(r.size) for r in crows)
+        for r in crows:
+            if r.drive:
+                on[(cat, r.drive)] = on.get((cat, r.drive), 0) + int(r.size)
+
+    fixed_depends: set = set()
+    fixed_offline: set = set()
+    for cat, crows in grouped.items():
+        prof = profile_for(cat, profiles)
+        if prof.depends in ("yes", "unknown"):
+            fixed_depends.add(cat)
+        if any(not r.exists for r in crows):
+            fixed_offline.add(cat)
+    fixed = fixed_depends | fixed_offline
+
+    # capacity: everything movable is picked up; fixed bytes stay put
+    movable: dict = {}
+    for cat, crows in grouped.items():
+        if cat in fixed:
+            continue
+        for r in crows:
+            if r.drive:
+                movable[r.drive] = movable.get(r.drive, 0) + int(r.size)
+    remaining: dict = {}
+    for k, d in drives.items():
+        remaining[k] = max(d.free + movable.get(k, 0) - d.reserve(), 0)
+
+    advices: dict = {}
+    placements: dict = {}
+    for cat in _place_order(grouped, profiles, sizes):
+        if cat in fixed:
+            reasons = []
+            chip = _chip_warn()
+            if cat in fixed_offline:
+                chip = _chip_offline()
+                first = next(r for r in grouped[cat] if not r.exists)
+                reasons.append(T("مسیرِ «{0}» الان در دسترس نیست (درایو وصل "
+                                 "نیست؟) — وصلش کن و دوباره «تحلیل» را بزن.")
+                               .format(first.root))
+            if cat in fixed_depends:
+                reasons.append(T("این دسته به برنامه‌ی دیگری وابسته است "
+                                 "(بازیِ نصب‌شده، مدل‌های Ollama/ComfyUI، "
+                                 "تورنتِ در حال اشتراک‌گذاری و…) — سر جایش "
+                                 "می‌ماند و بقیه‌ی چیدمان دور آن ساخته "
+                                 "می‌شود. اگر مطمئنی، پاسخ «نه» را انتخاب کن."))
+            advices[cat] = Advice(cat, "warn", chip, "", reasons)
+            placements[cat] = _Placement()
+            continue
+        prof = profile_for(cat, profiles)
+        a, p = _place_one(cat, prof, trows.get(cat, []), drives, remaining,
+                          {k: v for (c, k), v in on.items() if c == cat},
+                          movable, sizes.get(cat, 0))
+        advices[cat] = a
+        placements[cat] = p
+
+    # ---------------- coherence pass ----------------
+    # An early arrival counted on another category's bytes leaving; if that
+    # category ended up staying, the drive cannot afford the arrival any
+    # more. Cancel the largest arrival on every over-committed drive and
+    # place that category again — a re-placement may only arrive strictly
+    # less, otherwise it becomes a pure stay. Nothing here can loop forever:
+    # every repair step strictly reduces the total bytes in flight.
+    for _round in range(len(grouped) + 1):
+        out_l: dict = {}
+        in_l: dict = {}
+        for p in placements.values():
+            for k, v in p.out.items():
+                out_l[k] = out_l.get(k, 0) + int(v)
+            for k, v in p.lands.items():
+                in_l[k] = in_l.get(k, 0) + int(v)
+        bad_cat = ""
+        bad_size = -1
+        for k, d in drives.items():
+            ff = d.free + out_l.get(k, 0) - in_l.get(k, 0)
+            if ff >= d.reserve() or in_l.get(k, 0) <= 0:
+                continue
+            for cat, p in placements.items():
+                v = int(p.lands.get(k, 0))
+                if v > bad_size:
+                    bad_cat, bad_size = cat, v
+        if not bad_cat:
+            break
+        p = placements[bad_cat]
+        prev_lands = sum(int(v) for v in p.lands.values())
+        for kk, v in p.lands.items():
+            remaining[kk] = remaining.get(kk, 0) + int(v)
+        for kk, v in p.stays_bytes.items():
+            remaining[kk] = remaining.get(kk, 0) + int(v)
+        prof = profile_for(bad_cat, profiles)
+        a, fresh = _place_one(bad_cat, prof, trows.get(bad_cat, []), drives,
+                              remaining,
+                              {k: v for (c, k), v in on.items()
+                               if c == bad_cat},
+                              movable, sizes.get(bad_cat, 0))
+        if sum(int(v) for v in fresh.lands.values()) >= prev_lands:
+            a, fresh = _force_stay(bad_cat, prof, trows.get(bad_cat, []),
+                                   drives, movable)
+        advices[bad_cat] = a
+        placements[bad_cat] = fresh
+
+    # ---------------- per-drive accounting ----------------
+    plans: dict = {}
+    involved: set = set()
+    for cat, p in placements.items():
+        involved |= set(p.lands) | set(p.out) | p.stays
+    for cat, crows in grouped.items():
+        if cat in fixed:
+            for r in crows:
+                if r.drive:
+                    involved.add(r.drive)
+    for k in involved:
+        d = drives.get(k)
+        plans[k] = DrivePlan(
+            key=k,
+            free_now=int(d.free) if d else 0,
+            reserve=int(d.reserve()) if d else 0)
+    for cat, p in placements.items():
+        for k, v in p.out.items():
+            plans[k].outgoing += int(v)
+        for k, v in p.lands.items():
+            plans[k].incoming += int(v)
+    for plan in plans.values():
+        plan.free_after_out = plan.free_now + plan.outgoing
+        plan.free_final = max(plan.free_after_out - plan.incoming, 0)
+        plan.reserve_gap = plan.free_final - plan.reserve
+    # which category ends up (partly) on which drive, with its card note
+    for cat, p in placements.items():
+        note = advices[cat].reasons[0] if advices[cat].reasons else ""
+        for k in (p.stays | set(p.lands)):
+            if k in plans:
+                plans[k].cats.append((cat, note, int(p.lands.get(k, 0))))
+    for cat in fixed:
+        note = advices[cat].reasons[0] if advices[cat].reasons else ""
+        for r in grouped[cat]:
+            if r.drive and r.drive in plans:
+                plans[r.drive].cats.append((cat, note, 0))
+
+    # ---------------- from -> to, carrying order, deficit ----------------
+    moves: list = []
+    for cat, p in placements.items():
+        for (src, dst), v in sorted(p.rows.items()):
+            if src and v > 0:
+                moves.append(MoveStep(cat, src, dst, int(v)))
+    steps, stuck, temp_needed, temp_drive = _carrying_order(
+        [x for p in placements.values() for x in p.assigns], drives)
+    deficit = sum(a.deficit for a in advices.values())
+    deficit_cats = [(cat, a.deficit, a.blocked_by)
+                    for cat, a in advices.items() if a.deficit > 0]
+    report = LayoutReport(
+        plans=plans,
+        moves=moves,
+        order=_merge_steps(steps),
+        feasible=deficit == 0,
+        stuck=stuck,
+        temp_needed=int(temp_needed),
+        temp_drive=temp_drive,
+        deficit=int(deficit),
+        deficit_cats=deficit_cats)
+    return [advices[c] for c in grouped], report
