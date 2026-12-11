@@ -327,6 +327,174 @@ def list_workers(rotational: "bool | None" = None) -> int:
     return _env_int("MC_LIST_WORKERS") or n
 
 
+# ------------------------------------------------- advisor live probe
+# The relocation advisor needs richer, fresher answers than seek_penalty():
+# NVMe versus SATA SSD, the physical disk number (two partitions of one disk
+# must be shown together) and which disk Windows boots from. It deliberately
+# does NOT consult _SEEK_CACHE / the config-persisted "disk_kinds" — a stale
+# per-letter guess must never shape a relocation plan; unknown stays unknown.
+
+# STORAGE_BUS_TYPE values we can name (STORAGE_DEVICE_DESCRIPTOR.BusType)
+_BUS_NVME = 0x11
+_BUS_SATA = 0x0B
+_BUS_ATA = 0x03
+_IOCTL_GET_DEVICE_NUMBER = 0x2D2040     # IOCTL_STORAGE_GET_DEVICE_NUMBER
+
+# BusType lives at offset 28 of STORAGE_DEVICE_DESCRIPTOR (after the ULONG
+# Version/Size pair and the four UCHAR/BOOLEAN fields); STORAGE_DEVICE_NUMBER
+# keeps the physical disk index in its second DWORD.
+_DESC_BUS_OFFSET = 28
+
+
+def _win_probe_drive(drv: str) -> dict:
+    """Windows: BusType + physical disk number + system-drive flag, one
+    zero-access handle per query — no admin rights, no guessing."""
+    import ctypes
+    from ctypes import wintypes
+
+    out: dict = {"kind": "unknown", "disk": None, "windows": False}
+    k32 = ctypes.windll.kernel32
+    k32.CreateFileW.restype = wintypes.HANDLE
+    h = k32.CreateFileW("\\\\.\\" + drv, 0, 7, None, 3, 0, None)
+    if not h or h == ctypes.c_void_p(-1).value:
+        return out
+    try:
+        # BusType — the standard StorageDeviceProperty query (PropertyId 0)
+        query = (ctypes.c_ulong * 3)(0, 0, 0)     # StorageDeviceProperty
+        buf = ctypes.create_string_buffer(256)
+        ret = wintypes.DWORD(0)
+        if k32.DeviceIoControl(h, 0x2D1400, query, ctypes.sizeof(query),
+                               buf, ctypes.sizeof(buf),
+                               ctypes.byref(ret), None) \
+                and ret.value > _DESC_BUS_OFFSET:
+            bus = buf.raw[_DESC_BUS_OFFSET]
+            if bus == _BUS_NVME:
+                out["kind"] = "nvme"
+            elif bus in (_BUS_SATA, _BUS_ATA):
+                out["kind"] = "sata"
+        # physical disk number — two partitions of one disk share it
+        num = ctypes.create_string_buffer(12)
+        ret = wintypes.DWORD(0)
+        if k32.DeviceIoControl(h, _IOCTL_GET_DEVICE_NUMBER, None, 0,
+                               num, ctypes.sizeof(num),
+                               ctypes.byref(ret), None) \
+                and ret.value >= 8:
+            out["disk"] = int.from_bytes(num.raw[4:8], "little")
+    except Exception as _exc_dbg:
+        dbg_log(f"_win_probe_drive failed: {type(_exc_dbg).__name__}")
+        return out
+    finally:
+        k32.CloseHandle(h)
+    # NVMe/SATA buses name the connector, not the platter — seek penalty
+    # separates the SSD from the HDD; a bus we could not name stays unknown
+    if out["kind"] != "unknown":
+        sp = _win_seek_penalty(drv)
+        if sp is True:
+            out["kind"] = "hdd"
+        elif sp is None and out["kind"] == "sata":
+            out["kind"] = "unknown"       # SATA bus, SSD/HDD unclear -> no guess
+    return out
+
+
+def _posix_block_base(path: str) -> "str | None":
+    """The backing block device's base name ("sda", "nvme0n1") for a path —
+    partitions map to their whole disk (sda1 -> sda, nvme0n1p2 -> nvme0n1)."""
+    try:
+        import re
+        import sys
+        if sys.platform == "darwin":
+            return None
+        p = str(path)
+        while p and not os.path.exists(p):
+            nxt = os.path.dirname(p)
+            if nxt == p:
+                return None
+            p = nxt
+        if not p:
+            return None
+        dev = os.stat(p).st_dev
+        name = os.path.basename(
+            os.path.realpath(f"/dev/block/{os.major(dev)}:{os.minor(dev)}")) \
+            or None
+        if not name:
+            return None
+        if os.path.exists(f"/sys/block/{name}"):
+            return name
+        m = re.match(r"^(nvme\d+n\d+|mmcblk\d+|[a-z]+?)", name)
+        base = re.sub(r"(p\d+|\d+)$", "", name)
+        if not os.path.exists(f"/sys/block/{base}") and m:
+            base = m.group(1)
+        return base or None
+    except Exception as _exc_dbg:
+        dbg_log(f"_posix_block_base failed: {type(_exc_dbg).__name__}")
+        return None
+
+
+def _posix_probe_drive(path: str) -> dict:
+    """Linux/macOS: rotational + device name give the kind; the base block
+    name identifies the physical disk (same name = same disk)."""
+    out: dict = {"kind": "unknown", "disk": None, "windows": False}
+    base = _posix_block_base(path)
+    if not base:
+        return out
+    try:
+        with open(f"/sys/block/{base}/queue/rotational",
+                  encoding="ascii", errors="replace") as fh:
+            rot = fh.read().strip() == "1"
+    except OSError:
+        rot = None
+    if rot is True:
+        out["kind"] = "hdd"
+    elif rot is False:
+        out["kind"] = "nvme" if base.startswith("nvme") else "sata"
+    try:
+        names = sorted(n for n in os.listdir("/sys/block")
+                       if not n.startswith(("loop", "ram", "zram")))
+        if base in names:
+            out["disk"] = names.index(base)
+    except OSError:
+        pass
+    return out
+
+
+def probe_drive(path) -> dict:
+    """Live probe for the relocation advisor: {"kind": nvme|sata|hdd|unknown,
+    "disk": int|None, "windows": bool}. Unknown stays unknown — no guess, and
+    never the config-persisted per-letter kind cache."""
+    out = {"kind": "unknown", "disk": None, "windows": False}
+    try:
+        if os.name == "nt":
+            drv = os.path.splitdrive(os.path.abspath(str(path)))[0]
+            if len(drv) == 2 and drv[1] == ":":
+                out = _win_probe_drive(drv)
+        else:
+            out = _posix_probe_drive(str(path))
+        out["windows"] = out["windows"] or drv_is_system_drive(path)
+    except Exception as _exc_dbg:
+        dbg_log(f"probe_drive failed: {type(_exc_dbg).__name__}")
+        out = {"kind": "unknown", "disk": None, "windows": False}
+    return out
+
+
+def system_drive() -> str:
+    """The Windows system drive letter ("C:") — empty outside Windows."""
+    if os.name != "nt":
+        return ""
+    return (os.environ.get("SystemDrive") or "").strip().upper()
+
+
+def drv_is_system_drive(path) -> bool:
+    """True when the path sits on the Windows system drive."""
+    sd = system_drive()
+    if not sd:
+        return False
+    try:
+        return os.path.splitdrive(os.path.abspath(str(path)))[0] \
+            .upper() == sd
+    except Exception:
+        return False
+
+
 def hw_summary() -> str:
     """One-line summary for the log/status: "12 cores · 16 GB RAM"."""
     return T("{0} هسته · {1:.0f} گیگ رم").format(cpu_cores(), ram_gb())
