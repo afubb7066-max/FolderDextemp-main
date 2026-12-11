@@ -384,6 +384,7 @@ class MainWindow(QMainWindow):
         self.library.openDetails.connect(self.show_details)
         self.library.rescanClicked.connect(self.start_scan)
         self.library.pathsClicked.connect(self.manage_paths)
+        self.library.advisorClicked.connect(self.open_advisor)
         self.library.editRequested.connect(self.edit_item)
         self.library.favChanged.connect(self.toggle_fav)
         self.library.themeChanged.connect(self.apply_theme)
@@ -1132,6 +1133,23 @@ class MainWindow(QMainWindow):
 
             from PySide6.QtCore import QTimer as _QT43
             _QT43.singleShot(0, _after_settings_save)
+
+    def open_advisor(self):
+        """Read-only relocation advisor — suggests where each category belongs
+        given the drive types (SSD/HDD), free space and four answers per
+        category. The user does the actual move and then registers the new
+        location from inside the advisor; nothing is moved/deleted here."""
+        try:
+            from ui.advisor import AdvisorDialog
+            dlg = AdvisorDialog(self.store, self.items, self)
+            dlg.exec()
+            if getattr(dlg, "rescan_needed", False):
+                # a hand-done move was registered — the library must learn the
+                # new location; watch state and title info survive the move
+                self.start_scan()
+        except Exception as _exc_dbg:
+            dbg_log(f"open_advisor failed: {type(_exc_dbg).__name__}")
+            pass
 
     # ------------------------------------------------------------ Scan
     def start_scan(self, first: bool = False):
