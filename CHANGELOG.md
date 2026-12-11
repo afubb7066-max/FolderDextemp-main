@@ -18,17 +18,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   advised to move, the suggested target keeps its headroom free, and nothing
   is moved, copied or deleted — after a hand-done move, "📍 Register new
   location" re-points the root and the library rescans automatically
-- Advisor graphical report — a top "📊 Overall report" panel that states in
-  one plain sentence where every category belongs ("All files of category X
-  belong on Drive D: (spinning disk)"), colored counters (ready to move /
-  already in the right place / need your decision), and per category a
-  colored verdict chip, a source→target drive flow row and themed usage
-  bars whose gold segment marks where the category sits now and where it
-  will land after the move — everything re-analyzes live on every answer
-  change, with no extra button to press
+- Advisor suggested plan — the 🧭 dialog now answers the whole-library
+  question "where does every category go?": suggested moves are placed
+  sequentially, each seeing the space the earlier plan steps consumed and
+  freed (moves that free an SSD go first, bigger categories pick first),
+  the top "📊 Suggested plan" panel groups the plan by target drive — one
+  bar per involved drive drawn as it will look AFTER the plan (gold = the
+  categories landing there) with one plain line per move — and when
+  nothing fits it says so honestly: "about X more free space is needed on
+  drive Y"
 
 ### Changed
 
+- Per-category usage bars are gone: the drive-space picture lives once, in
+  the suggested-plan panel (a drive that only frees space shows how much
+  it gives back), so each category section stays a verdict, its reasons
+  and its four answers
 - A category spread over several drives now gets ONE consolidation target
   ("all files of this category belong on Drive Y") instead of a dead-end
   spread warning: the preferred tier (SSD/HDD) first, else the current
