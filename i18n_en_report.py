@@ -39,19 +39,36 @@ EN_REPORT = {
     ("هیچ درایوی جای کافی برای یک‌جا کردنِ این دسته ندارد — لازم حدود {0}، بیشترین خالیِ درایوهای فعلی {1}."):
         ("No drive can hold this category in one place — it needs about {0}; the most free space "
          "among its current drives is {1}."),
-    # the graphical overall report panel
+    # the graphical suggested-plan panel — the whole-library plan grouped
+    # by target drive, with the free space that is still missing
     "←": "→",
-    "📊 گزارش کل": "📊 Overall report",
+    ("این پنجره فقط می‌خواند و پیشنهاد می‌دهد — هیچ فایلی جابه‌جا یا حذف نمی‌شود. اگر پیشنهاد داد، خودت پوشه را جابه‌جا می‌کنی و بعد با "
+     "«📍 مکان تازه را ثبت کن» مسیرِ تازه را معرفی می‌کنی؛ وضعیت تماشا و اطلاعاتِ عنوان‌ها حفظ می‌شود. «برنامه‌ی پیشنهادی» همه‌ی دسته‌ها را "
+     "با هم می‌چیند — می‌گوید هر دسته کجا بهتر است و اگر جا نشود، چند فضای خالیِ بیشتر لازم است."):
+        ("This window only reads and suggests — no file is moved or deleted. If it suggests a move, you move the folder "
+         "yourself and then use “📍 Register new location” to introduce its new place; watch state and title info survive "
+         "that. The “📊 Suggested plan” places every category together — it says where each one belongs and, when nothing "
+         "fits, how much more free space is needed."),
+    "📊 برنامه‌ی پیشنهادی": "📊 Suggested plan",
     "⟶ {0} دسته آماده‌ی جابه‌جایی": "⟶ {0} categories ready to move",
     "✓ {0} دسته سر جای درست": "✓ {0} categories already in the right place",
     "⚠ {0} دسته نیازمند تصمیم تو": "⚠ {0} categories need your decision",
     "همه‌ی دسته‌ها سر جای درست خودشان هستند ✓": "Every category already sits in the right place ✓",
     "هنوز جابه‌جایی روشنی پیشنهاد نشد — پاسخ‌های هر دسته را مرور کن.":
         "No clear move is suggested yet — review the per-category answers.",
-    "همه‌ی فایل‌های دسته «{0}» بهتر است روی {1} ({2}) قرار بگیرند.":
-        "All files of category “{0}” belong on {1} ({2}).",
-    "خالی: {0} از {1}": "Free: {0} of {1}",
-    "خالی: {0} — پس از انتقالِ این دسته: {1}":
-        "Free: {0} — after this category moves in: {1}",
-    "حجمِ این دسته روی این درایو: {0}": "This category's size on this drive: {0}",
+    # the honest deficit — per category and for the whole plan
+    "برای اینکه این دسته جا شود، حدود {0} فضای خالیِ بیشتر روی {1} لازم است.":
+        "For this category to fit, about {0} more free space is needed on {1}.",
+    "⚠ برای جا شدنِ همه‌ی دسته‌ها حدود {0} فضای خالیِ بیشتر لازم است.":
+        "⚠ About {0} more free space is needed to fit every category.",
+    "· روی {0} حدود {1} فضای خالیِ بیشتر لازم است.":
+        "· On {0}, about {1} more free space is needed.",
+    # one group per target drive: the bar is drawn AFTER the plan
+    "خالی: {0} — پس از طرح: {1}": "Free: {0} — after the plan: {1}",
+    "حجمِ دسته‌هایی که به این درایو می‌آیند: {0}":
+        "Total size of the categories moving onto this drive: {0}",
+    "دسته «{0}» ({1}) اینجا جای می‌گیرد.": "Category “{0}” ({1}) will land here.",
+    "حجمِ این دسته: {0}": "This category's size: {0}",
+    "با اجرای طرح حدود {0} از این درایو آزاد می‌شود.":
+        "Once the plan is carried out, about {0} of this drive is freed.",
 }

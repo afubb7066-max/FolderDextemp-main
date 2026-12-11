@@ -80,14 +80,15 @@ def test_main_window_smoke(qapp, tmp_path, monkeypatch):
 
 def test_advisor_dialog_smoke(qapp, tmp_path, monkeypatch):
     """The relocation advisor must construct offscreen, draw the graphical
-    verdict (colored chip, source→target flow, usage bars, overall report),
+    verdict (colored chip, source→target flow) plus the suggested-plan
+    panel (bar grouped by target drive, plan line naming the category),
     save the four answers into the store and rebuild around a re-pointed
     root."""
     from types import SimpleNamespace
 
     import advisor as adv
     from PySide6.QtWidgets import QLabel
-    from ui.advisor import AdvisorDialog
+    from ui.advisor import AdvisorDialog, _DriveBar
 
     # synthetic drives: the demo root sits on a nearly-full HDD, an SSD exists
     monkeypatch.setattr(adv, "drive_key", lambda p: "H:")
@@ -105,7 +106,7 @@ def test_advisor_dialog_smoke(qapp, tmp_path, monkeypatch):
         assert dlg._rows, "advisor dialog built no category rows"
         entry = dlg._rows["فیلم"]
         assert store.advisor_profiles(), "answers were not saved to the config"
-        assert dlg._summary is not None, "the overall report panel is missing"
+        assert dlg._summary is not None, "the suggested-plan panel is missing"
         # asking for speed must produce a graphical move verdict to the SSD
         combo = entry["combos"]["speed"]
         combo.setCurrentIndex(combo.findData("high"))
@@ -115,13 +116,17 @@ def test_advisor_dialog_smoke(qapp, tmp_path, monkeypatch):
         flow_texts = " ".join(w.text() for w in
                               entry["flow_host"].findChildren(QLabel))
         assert "S:" in flow_texts, "the flow row must name the target drive"
-        assert entry["src_bars"], "no usage bar for the current drive"
-        assert entry["src_bars"][0]._used > 0
-        assert entry["tgt_bar"] is not None and entry["tgt_bar"]._mark > 0
+        # the plan panel must group the move by target drive with a bar
+        # (drawn after the plan: gold = the incoming category) and the
+        # source drive must appear as the drive the plan frees
+        bars = dlg._summary.findChildren(_DriveBar)
+        assert len(bars) == 2, "the plan needs one bar per involved drive"
+        assert bars[0]._used > 0
+        assert any(b._mark > 0 for b in bars), "no gold segment for the move"
         texts = " ".join(w.text() for w in dlg._summary.findChildren(QLabel))
         from i18n import disp_cat  # the category display name follows the language
         assert disp_cat("فیلم") in texts and "S:" in texts, \
-            "the overall report must name the category and the target drive"
+            "the plan must name the category and the target drive"
         # answers survive a rebuild (the map reads them back from the store)
         dlg.rebuild()
         qapp.processEvents()
