@@ -375,6 +375,14 @@ QListWidget#CatListBox::item:selected { background: @sel@; }
 #AdvChipMove, #AdvStatMove { color: @accent2@; font-weight: bold; }
 #AdvChipWarn, #AdvChipNospace, #AdvStatWarn { color: #d18f2f; font-weight: bold; }
 #AdvReportLine { font-size: 13.5px; font-weight: 600; }
+#AdvExpander { background: @panel@; border: 1px solid @border2@; border-radius: 9px;
+               padding: 8px 12px; text-align: left; font-weight: bold; }
+#AdvExpander:checked { background: @sel@; }
+#AdvExpander:hover { background: @hover@; }
+#AdvSectionTitle { font-size: 15px; font-weight: bold; color: @accent2@; }
+#AdvMeta { color: @muted@; font-size: 12.5px; }
+#AdvVerdictOk { color: #2aa05f; font-size: 15px; font-weight: bold; }
+#AdvVerdictWarn { color: #d18f2f; font-size: 15px; font-weight: bold; }
 """
 
 
