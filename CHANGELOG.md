@@ -11,42 +11,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Relocation advisor (stage 1, read-only) — 🧭 in the library toolbar: the
-  current map of every category (root, drive type SSD/HDD, titles, size),
-  four per-category answers saved with the config, and a suggestion with its
-  reasons spelled out. Categories another program depends on are never
-  advised to move, the suggested target keeps its headroom free, and nothing
-  is moved, copied or deleted — after a hand-done move, "📍 Register new
-  location" re-points the root and the library rescans automatically
-- Advisor suggested plan — the 🧭 dialog now answers the whole-library
-  question "where does every category go?": suggested moves are placed
-  sequentially, each seeing the space the earlier plan steps consumed and
-  freed (moves that free an SSD go first, bigger categories pick first),
-  the top "📊 Suggested plan" panel groups the plan by target drive — one
-  bar per involved drive drawn as it will look AFTER the plan (gold = the
-  categories landing there) with one plain line per move — and when
-  nothing fits it says so honestly: "about X more free space is needed on
-  drive Y"
-
-### Changed
-
-- Per-category usage bars are gone: the drive-space picture lives once, in
-  the suggested-plan panel (a drive that only frees space shows how much
-  it gives back), so each category section stays a verdict, its reasons
-  and its four answers
-- A category spread over several drives now gets ONE consolidation target
-  ("all files of this category belong on Drive Y") instead of a dead-end
-  spread warning: the preferred tier (SSD/HDD) first, else the current
-  drive with the most free space, and an honest "no drive can hold it in
-  one place" when nothing fits
-- "🔁 Refresh map" is now "🔄 Check and analyze again"
-
-### Fixed
-
-- Advisor verdict chips translate at call time — the module-level constants
-  froze the first import's language, so a Persian user could get English
-  chips ("⚠ Not enough space")
-- "1 categories" → "1 category" in English UI texts
+- Relocation advisor (read-only) — 🧭 in the library toolbar: a three-page
+  dialog that answers ONE whole-library question — "if every category were
+  laid out from scratch, where would it belong, and what does it take to
+  get there?"  Page 1 keeps the compact per-category answers (the four
+  classic questions plus an optional "must be on this drive" pin, saved
+  with the config) and the drive sheet: per physical disk — partitions of
+  one disk shown together — the kind (NVMe / SATA SSD / HDD / unknown,
+  probed live and manually correctable), the Windows-disk flag, "use for
+  the library", "not sure about its health" and the reserve percent
+  (SSD 15% / HDD 5% by default)
+- The result page shows the best FINAL arrangement: per-drive cards with
+  the four-line space accounting (free now / after the outgoing / what must
+  arrive, net of what is already there / final free and its distance to the
+  reserve), a from→to list, and the suggested manual carrying order
+  simulated against the REAL free space — at every step only what fits is
+  carried, so two categories can swap between almost-full drives; when the
+  order still deadlocks, it names the temporary space needed and where.
+  "The layout is achievable" and "carrying it out wants temporary space"
+  are two separate messages
+- Honest global deficit — only titles that fit on NO eligible drive count,
+  each byte exactly once (never more than the whole library), with the
+  blocking rule named (a drive switched off, a suspect drive refusing hard
+  data, the reserve, or plain lack of space); a category that fits whole on
+  no drive splits at TITLE level across the fewest drives — no title is
+  ever cut in two
+- After a hand-done move, "📍 Register new location" lives on the result
+  page: a fully-moved root is re-pointed, a partly-moved one gains a NEW
+  root for the same category, and the moved titles' info (watch state,
+  rating, cover) travels to the new path; the library rescans afterwards.
+  Nothing is ever moved, copied or deleted by the app
 
 ## [1.0.0] - 2026-11-18
 
