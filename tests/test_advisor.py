@@ -245,6 +245,118 @@ def test_irreplaceable_gets_backup_note():
     assert len(a.reasons) >= 2      # verdict + the "moving is not a backup" note
 
 
+# ---------------------------------------------------------------- plan
+def test_plan_places_moves_sequentially():
+    """The second move sees the space the first one consumed — F's leftover
+    is not free anymore, and the plan reports the gap honestly."""
+    drives = {"C:": _drv("C:", "ssd", 1000 * GB, 10 * GB),
+              "F:": _drv("F:", "hdd", 500 * GB, 130 * GB),
+              "G:": _drv("G:", "hdd", 500 * GB, 60 * GB)}
+    rows = [CatRow("A", "/a", drive="C:", size=100 * GB),
+            CatRow("B", "/b", drive="C:", size=50 * GB)]
+    prof = {c: {"replace": "easy", "speed": "any", "usage": "archive",
+                "depends": "no"} for c in ("A", "B")}
+    advices, rep = adv.plan(rows, drives, prof)
+    by = {a.category: a for a in advices}
+    assert by["A"].kind == "move" and by["A"].target == "F:"
+    # B sees F's leftover (30 GiB), G cannot hold it either (75 GiB needed)
+    # -> honest deficit: 15 GiB more free space, measured on G:
+    assert by["B"].kind == "nospace" and by["B"].deficit == 15 * GB
+    assert by["B"].deficit_drive == "G:"
+    assert rep.incoming == {"F:": 100 * GB}
+    assert rep.freed == {"C:": 100 * GB}
+    assert rep.deficit == 15 * GB and rep.deficit_by_drive == {"G:": 15 * GB}
+
+
+def test_plan_frees_ssd_before_games_take_the_space():
+    """A single-shot nospace can turn into a move: the archive leaves the
+    SSD first (phase order), the games land in the space it freed."""
+    drives = {"S:": _drv("S:", "ssd", 1000 * GB, 300 * GB),
+              "H:": _drv("H:", "hdd", 4000 * GB, 3000 * GB)}
+    rows = [CatRow("games", "/g", drive="H:", size=350 * GB),
+            CatRow("archive", "/x", drive="S:", size=300 * GB)]
+    prof = {"games": {"speed": "high", "depends": "no"},
+            "archive": {"usage": "archive", "depends": "no"}}
+    advices, rep = adv.plan(rows, drives, prof)
+    by = {a.category: a for a in advices}
+    assert by["games"].kind == "move" and by["games"].target == "S:"
+    assert by["archive"].kind == "move" and by["archive"].target == "H:"
+    assert rep.incoming == {"S:": 350 * GB, "H:": 300 * GB}
+    assert rep.freed == {"H:": 350 * GB, "S:": 300 * GB}
+    assert rep.deficit == 0
+    # the single-shot analyze still reports the raw-state nospace
+    solo = {a.category: a for a in adv.analyze(rows, drives, prof)}
+    assert solo["games"].kind == "nospace"
+
+
+def test_plan_deficit_shares_one_drive_without_double_counting():
+    """Two unplaced categories on the same SSD: the deficit is what the
+    drive is missing in total (demands - free), not the sum of the two
+    per-category shortfalls."""
+    drives = {"S:": _drv("S:", "ssd", 1000 * GB, 100 * GB),
+              "H:": _drv("H:", "hdd", 4000 * GB, 3000 * GB)}
+    rows = [CatRow("big", "/b", drive="H:", size=100 * GB),
+            CatRow("small", "/s", drive="H:", size=50 * GB)]
+    prof = {c: {"speed": "high", "depends": "no"} for c in ("big", "small")}
+    advices, rep = adv.plan(rows, drives, prof)
+    by = {a.category: a for a in advices}
+    assert by["big"].deficit == 150 * GB and by["small"].deficit == 100 * GB
+    assert rep.deficit == 350 * GB          # (250 + 200) - 100, not 250
+    assert rep.deficit_by_drive == {"S:": 350 * GB}
+
+
+def test_plan_bigger_category_picks_first():
+    """The SSD holds only one of two gamers — the bigger one takes it, the
+    result order still follows the rows."""
+    drives = {"S:": _drv("S:", "ssd", 1000 * GB, 400 * GB),
+              "H:": _drv("H:", "hdd", 4000 * GB, 3000 * GB)}
+    rows = [CatRow("g200", "/g", drive="H:", size=200 * GB),
+            CatRow("g150", "/g2", drive="H:", size=150 * GB)]
+    prof = {c: {"speed": "high", "depends": "no"} for c in ("g200", "g150")}
+    advices, rep = adv.plan(rows, drives, prof)
+    by = {a.category: a for a in advices}
+    assert by["g200"].kind == "move" and by["g200"].target == "S:"
+    assert by["g150"].kind == "nospace"
+    assert [a.category for a in advices] == ["g200", "g150"]
+    assert rep.incoming == {"S:": 200 * GB}
+
+
+def test_plan_nospace_gets_shortfall_reason():
+    """Every nospace verdict names the least extra free space and where."""
+    rows = [CatRow("games", "/x", drive="H:", items=3, size=80 * GB)]
+    drives = {"H:": _hdd(), "S:": _ssd(free=50 * GB, total=100 * GB)}
+    advices, _rep = adv.plan(rows, drives,
+                             {"games": {"speed": "high", "depends": "no"}})
+    a = advices[0]
+    assert a.kind == "nospace"
+    assert a.deficit == (80 + 15) * GB - 50 * GB     # 45 GiB on S:
+    assert a.deficit_drive == "S:"
+    assert a.reasons                                  # the shortfall is spelled out
+
+
+def test_plan_deficit_measured_on_the_finished_plan():
+    """An unplaced category is re-measured after the plan finished: the
+    100 GiB movie took part of the SSD, so the game's shortfall (and the
+    panel total) reflect the finished plan — 150 GiB, not the 50 GiB an
+    earlier measurement saw."""
+    drives = {"S:": _drv("S:", "ssd", 1000 * GB, 300 * GB),
+              "H:": _drv("H:", "hdd", 4000 * GB, 3000 * GB)}
+    rows = [CatRow("game2", "/g2", drive="H:", size=500 * GB),
+            CatRow("archive", "/x", drive="S:", size=300 * GB),
+            CatRow("movie", "/m", drive="H:", size=100 * GB)]
+    prof = {"game2": {"speed": "high", "depends": "no"},
+            "archive": {"usage": "archive", "depends": "no"},
+            "movie": {"speed": "high", "depends": "no"}}
+    advices, rep = adv.plan(rows, drives, prof)
+    by = {a.category: a for a in advices}
+    assert by["archive"].kind == "move" and by["archive"].target == "H:"
+    assert by["movie"].kind == "move" and by["movie"].target == "S:"
+    assert by["game2"].kind == "nospace"
+    assert by["game2"].deficit == 150 * GB       # 650 needed - 500 left
+    assert rep.deficit == by["game2"].deficit    # panel and line agree
+    assert rep.deficit_by_drive == {"S:": 150 * GB}
+
+
 # ---------------------------------------------------------------- helpers
 def test_pick_target_respects_headroom_and_excludes_current():
     drives = {"A:": _ssd("A:", free=200 * GB, total=1000 * GB),
