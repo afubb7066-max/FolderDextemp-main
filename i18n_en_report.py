@@ -71,4 +71,170 @@ EN_REPORT = {
     "حجمِ این دسته: {0}": "This category's size: {0}",
     "با اجرای طرح حدود {0} از این درایو آزاد می‌شود.":
         "Once the plan is carried out, about {0} of this drive is freed.",
+
+    # ---- the whole-library final layout (relayout) ----
+    "⇄ بین چند درایو تقسیم می‌شود": "⇄ Will be split across several drives",
+    "⚠ بخشی از آن جا نمی‌شود": "⚠ Part of it has no place",
+    "⚠ هیچ جایی برای این دسته نیست": "⚠ No place for this category at all",
+    "مانع: درایوی برای کتابخانه غیرفعال شده است.":
+        "Blocked by: a drive is switched off for the library.",
+    "مانع: داده‌ی جایگزین‌ناپذیر یا سخت‌دانلود روی درایو مشکوک نمی‌رود.":
+        "Blocked by: irreplaceable or hard-to-re-download data never goes onto a suspect drive.",
+    "مانع: فضای رزروِ درایوها.":
+        "Blocked by: the drives' reserved space.",
+    "مانع: فضای خالیِ هیچ درایوی به اندازه‌ی باقی‌مانده نیست.":
+        "Blocked by: no drive's free space matches what is left over.",
+    "فضای درایوها خوانده نشد — «🔄 بررسی و تحلیل دوباره» را بزن.":
+        "The drives' space could not be read — hit “🔄 Check and analyze again”.",
+    "درایو سریعِ غیرویندوزیِ دیگری جای کافی نداشت — {0} بهترین گزینه‌ی باقی‌مانده است.":
+        "No other non-Windows fast drive had room — {0} is the best remaining option.",
+    "سرعت برای این دسته مهم است — {0} این سرعت را می‌دهد.":
+        "Speed matters for this category — {0} provides it.",
+    "دیسک مکانیکی سالمی با جای کافی نبود — درایو مشکوک فقط برای داده‌ی آسان‌دانلود مجاز است و چیزی بهتر نمانده است.":
+        "No healthy spinning disk had room — a suspect drive is only allowed for easy-to-re-download data, and nothing better was left.",
+    "این دسته به سرعت نیاز ندارد — روی دیسک مکانیکی درست است و درایوهای سریع برای کارهای سریع خالی می‌مانند.":
+        "This category doesn't need speed — a spinning disk is right, and the fast drives stay free for speed-hungry work.",
+    "هیچ درایو سالمی جای کافی نداشت — {0} تنها گزینه‌ی باقی‌مانده بود.":
+        "No healthy drive had room — {0} was the only option left.",
+    "جایگزین‌ناپذیر — روی درایوی سالم نشسته است.":
+        "Irreplaceable — it sits on a healthy drive.",
+    "این مقصد کمترین جابه‌جایی داده را دارد.":
+        "This destination moves the least data.",
+    "حجمی که باید جابه‌جا شود: {0}.":
+        "Data that has to move: {0}.",
+    "درایوِ انتخاب دستی تو ({0}) پیدا نشد یا برای کتابخانه غیرفعال است — قانون‌های خودکار جای آن را گرفتند.":
+        "Your manually picked drive ({0}) was not found or is switched off for the library — the automatic rules took over.",
+    "انتخاب دستی تو: این دسته باید روی {0} باشد.":
+        "Your manual choice: this category belongs on {0}.",
+    "همین‌جا درست است — نیازهای این دسته برآورده است.":
+        "Right where it is — this category's needs are met.",
+    "{0} از این دسته همین حالا روی {1} است — فقط {2} باید جابه‌جا شود.":
+        "{0} of this category is already on {1} — only {2} has to move.",
+    "روی هیچ درایوی کامل جا نمی‌شود — بین {0} درایو در سطح عنوان تقسیم شد؛ هیچ عنوانی دو تکه نمی‌شود.":
+        "It fits whole on no drive — it is split at title level across {0} drives; no title is ever cut in two.",
+    "{0} به {1} می‌آید.": "{0} arrives on {1}.",
+    "روی {0} کامل جا نشد — بقیه در سطح عنوان تقسیم شد.":
+        "It did not fit whole on {0} — the rest is split at title level.",
+    "پخشِ فعلی این دسته همان چیدمان درست است — هیچ عنوانی جابه‌جا نمی‌شود.":
+        "The current spread already IS the right layout — no title moves.",
+    "{0} از عناوین این دسته روی هیچ درایو مجازی جا نمی‌شود ({1}).":
+        "{0} of this category's titles fit on no eligible drive ({1}).",
+    "مسیرِ «{0}» الان در دسترس نیست (درایو وصل نیست؟) — وصلش کن و دوباره «تحلیل» را بزن.":
+        "“{0}” is not reachable right now (drive unplugged?) — connect it and run “Analyze” again.",
+    "این دسته به برنامه‌ی دیگری وابسته است (بازیِ نصب‌شده، مدل‌های Ollama/ComfyUI، تورنتِ در حال اشتراک‌گذاری و…) — سر جایش می‌ماند و بقیه‌ی چیدمان دور آن ساخته می‌شود. اگر مطمئنی، پاسخ «نه» را انتخاب کن.":
+        ("This category depends on another program (an installed game, Ollama/ComfyUI models, a seeding torrent, …) — "
+         "it stays where it is and the rest of the layout is built around it. If you are sure, pick “No”."),
+
+    # ---- the three-page dialog ----
+    "این پنجره فقط می‌خواند و پیشنهاد می‌دهد — هیچ فایلی جابه‌جا یا حذف نمی‌شود. تو به هر دسته می‌گویی چه می‌خواهی، «تحلیل» را می‌زنی و برنامه بهترین چیدمانِ نهایی همه‌ی دسته‌ها را روی پارتیشن‌ها نشان می‌دهد: هر دسته کجا باید باشد و برای رسیدن به آن چقدر فضا لازم است. بعد خودت پوشه‌ها را جابه‌جا می‌کنی و با «📍 مکان تازه را ثبت کن» مسیرهای تازه را معرفی می‌کنی؛ وضعیت تماشا و اطلاعاتِ عنوان‌ها حفظ می‌شود.":
+        ("This window only reads and suggests — no file is moved or deleted. You tell each category what it is, press “Analyze”, "
+         "and the app shows the best FINAL arrangement of all categories across the partitions: where each one belongs and how much "
+         "space it takes to get there. You then move the folders yourself and register the new places with “📍 Register new location”; "
+         "watch state and title info survive that."),
+    "⚙ درایوها": "⚙ Drives",
+    "نوع هر دیسک (NVMe / SSD ساتا / HDD)، دیسک ویندوز، سلامت، رزرو و این‌که برای کتابخانه استفاده شود یا نه — با تشخیص خودکار و قابل اصلاح":
+        ("Each disk's kind (NVMe / SATA SSD / HDD), the Windows disk, health, reserve and whether it may host the library — "
+         "auto-detected and manually correctable"),
+    "🔍 تحلیل": "🔍 Analyze",
+    "بهترین چیدمانِ نهایی همه‌ی دسته‌ها را حساب می‌کند — صفحه‌ی نتیجه":
+        "Computes the best final arrangement of every category — the result page",
+    "بستن": "Close",
+    "← بازگشت به سؤال‌ها": "← Back to the questions",
+    "← بازگشت و تغییر پاسخ‌ها": "← Back and change the answers",
+    "حتماً روی این درایو باشد؟": "Must it be on this drive?",
+    "اختیاری — انتخابِ تو از قانون‌های خودکار بالاتر است. پیش‌فرض: خودکار، یعنی مشاور خودش بهترین درایو را انتخاب می‌کند.":
+        "Optional — your pick outranks the automatic rules. Default: automatic, i.e. the advisor picks the best drive itself.",
+    "خودکار": "Automatic",
+    "SSD ساتا": "SATA SSD",
+    "نامشخص": "Unknown",
+    "{0} — {1} عنوان · {2} · روی {3}": "{0} — {1} titles · {2} · on {3}",
+    "برای هر دیسک: نوع (با تشخیص خودکار)، این‌که ویندوز روی آن است، این‌که برای کتابخانه استفاده شود، سلامتش، و فضایی که باید خالی بماند. دو پارتیشنِ یک دیسک کنار هم نشان داده می‌شوند. هر چیزی را که دقیق نیست، خودت اصلاح کن — «نامشخص» حدس نمی‌زند.":
+        "Per disk: its kind (auto-detected), whether Windows sits on it, whether it may host the library, its health, and the space to keep free. Two partitions of one disk are shown together. Correct anything you know better — “Unknown” never guesses.",
+    "دیسک فیزیکی شماره‌ی {0}": "Physical disk #{0}",
+    "دیسک فیزیکی {0}": "Physical disk {0}",
+    " — ویندوز": " — Windows",
+    "دیسک فیزیکی: نامشخص": "Physical disk: unknown",
+    "{0} — {1} از {2} خالی": "{0} — {1} of {2} free",
+    "نوع:": "Kind:",
+    "اگر تشخیص ممکن نبود «نامشخص» نشان داده می‌شود — خودت اصلاحش کن. این مقدار از کش ذخیره‌شده خوانده نمی‌شود؛ هر بار زنده تشخیص داده می‌شود.":
+        "When detection is impossible, “Unknown” is shown — correct it yourself. This never reads the persisted cache; it is probed live every time.",
+    "خودکار ({0})": "Automatic ({0})",
+    "برای کتابخانه استفاده شود": "Use for the library",
+    "به سلامتش اطمینان ندارم": "Not sure about its health",
+    "داده‌ی جایگزین‌ناپذیر یا سخت‌دانلود روی این درایو نمی‌رود؛ داده‌ی آسان‌دانلود فقط وقتی چیزی بهتر نمانده اجازه دارد بیاید.":
+        "Irreplaceable or hard-to-re-download data never goes here; easy-to-re-download data may only arrive when nothing better was left.",
+    "دیسک ویندوز": "Windows disk",
+    "دیسکی که ویندوز روی آن است آخرین انتخاب برای هر دسته است؛ پارتیشن‌های هم‌دیسک با ویندوز همین قانون را دارند.":
+        "The disk Windows boots from is the last choice for every category; partitions sharing that disk follow the same rule.",
+    "فضای خالیِ باقی‌مانده (رزرو):": "Free space kept aside (reserve):",
+    "این درصد از ظرفیت درایو برای خودش خالی می‌ماند — پیش‌فرض: SSD ۱۵٪، دیسک مکانیکی ۵٪.":
+        "This percent of the drive's capacity stays free for the drive itself — default: SSD 15%, spinning disk 5%.",
+    "ویندوز": "Windows",
+    "مشکوک": "suspect",
+    "خارج از استفاده": "out of use",
+
+    # ---- the result page ----
+    "✓ چیدمان نهایی شدنی است — ترتیبِ پیشنهادی زیر فقط با فضای خالیِ همین لحظه اجرا می‌شود.":
+        "✓ The final layout is achievable — the suggested order below runs on today's free space alone.",
+    "✓ چیدمان نهایی شدنی است — همه‌ی دسته‌ها جای درستشان را گرفتند.":
+        "✓ The final layout is achievable — every category got its right place.",
+    "⚠ چیدمان کامل نمی‌شود — {0} از عناوین کتابخانه روی هیچ درایو مجازی جا نمی‌شود (جزئیات پایین صفحه).":
+        "⚠ The layout cannot be completed — {0} of the library's titles fit on no eligible drive (details at the bottom).",
+    "⚠ اما انتقالش فعلاً فضای موقت می‌خواهد: در بن‌بستِ ترتیبِ پیشنهادی، حدود {0} فضای موقت روی {1} لازم است (چیزی را موقتاً آن‌جا بگذار، بقیه را بچین، بعد برگردان).":
+        ("⚠ But carrying it out currently wants temporary space: at the suggested order's deadlock, about {0} of temporary room is "
+         "needed on {1} (stage something there, carry out the rest, then move it back)."),
+    "⚠ اما انتقالش فعلاً فضای موقت می‌خواهد: حدود {0} — و هیچ درایوی الان این‌قدر خالی ندارد.":
+        "⚠ But carrying it out currently wants temporary space: about {0} — and no drive has that much free right now.",
+    "🎯 درایوها پس از چیدمان": "🎯 The drives after the layout",
+    "چیزی برای چیدن پیدا نشد.": "Nothing to lay out was found.",
+    "خالی الان: {0}": "Free now: {0}",
+    "خالی بعد از خارج کردنِ دسته‌هایی که باید بروند: {0}":
+        "Free after the categories that must leave are out: {0}",
+    "حجمی که باید بیاید (بدون آنچه از قبل همین‌جاست): {0}":
+        "Data that must arrive (minus what is already here): {0}",
+    "خالی نهایی: {0}": "Final free: {0}",
+    "فاصله‌ی خالی نهایی تا رزرو ({0}): {1}":
+        "Final free vs the reserve ({0}): {1}",
+    "{0} زیر رزرو": "{0} below the reserve",
+    "دسته «{0}»{1}": "Category “{0}”{1}",
+    " ({0} می‌آید)": " ({0} arrives)",
+    "📦 از کجا به کجا": "📦 From where to where",
+    "چیزی جابه‌جا نمی‌شود — چیدمان نهایی با همین جای فعلی درست می‌شود ✓":
+        "Nothing moves — the final layout is already the current one ✓",
+    "دسته «{0}»: {1} ⟵ {2} · {3}":
+        "Category “{0}”: {2} ⟵ {1} · {3}",
+    "مبدأ: {0} — مقصد: {1} — حجم این انتقال: {2}":
+        "Source: {0} — destination: {1} — size of this transfer: {2}",
+    "🧾 ترتیب پیشنهادی جابه‌جایی دستی":
+        "🧾 Suggested order of the manual moves",
+    "چیزی برای جابه‌جا کردن نیست ✓": "Nothing to carry over ✓",
+    "{0}. دسته «{1}»: از {2} به {3} ({4})":
+        "{0}. Category “{1}”: {2} → {3} ({4})",
+    "در هر قدم فقط چیزی که همان لحظه در مقصد جا می‌شود منتقل شده — ترتیب با فضای خالیِ واقعیِ همین لحظه شبیه‌سازی شده است.":
+        "At every step only what fits in the destination at that moment is carried — the order is simulated against today's real free space.",
+    "⚠ ترتیب بالا به بن‌بست می‌رسد: حدود {0} فضای موقت روی {1} لازم است تا جریانِ جابه‌جایی باز شود.":
+        "⚠ The order above deadlocks: about {0} of temporary room on {1} would break it open.",
+    "⚠ ترتیب بالا به بن‌بست می‌رسد: حدود {0} فضای موقت لازم است — و هیچ درایوی الان این‌قدر خالی ندارد.":
+        "⚠ The order above deadlocks: about {0} of temporary room is needed — and no drive has that much free right now.",
+    "🚫 آنچه جا نمی‌شود": "🚫 What has no place",
+    "دسته «{0}»: {1} روی هیچ درایو مجازی جا نمی‌شود.":
+        "Category “{0}”: {1} fits on no eligible drive.",
+    "📍 بعد از جابه‌جاییِ دستی": "📍 After the manual move",
+    "پوشه‌ها را خودت جابه‌جا کرده‌ای؟ مکان تازه‌شان را این‌جا ثبت کن. اگر کل ریشه جابه‌جا شده، مسیرش عوض می‌شود؛ اگر فقط بخشی از آن، یک ریشه‌ی تازه برای همان دسته اضافه می‌شود — و اطلاعاتِ عنوان‌های جابه‌جاشده (وضعیت تماشا، امتیاز، کاور) به مسیر تازه منتقل می‌شود. بعد از بستن پنجره، کتابخانه دوباره اسکن می‌شود.":
+        ("You moved the folders yourself? Register their new places here. If a whole root moved, its path is re-pointed; if only part "
+         "of it, a NEW root is added for the same category — and the moved titles' info (watch state, rating, cover) travels to the "
+         "new path. Once you close this window, the library is rescanned."),
+    "بعد از اینکه خودت پوشه را جابه‌جا کردی، مکان تازه‌اش را انتخاب کن — هیچ فایلی از داخل برنامه جابه‌جا نمی‌شود":
+        ("After you have moved the folder yourself, pick its new place — no file is moved from inside the app"),
+    "این همان مسیرِ فعلی است — چیزی عوض نشد.": "This is the current path itself — nothing changed.",
+    "پوشه‌ی تازه داخل پوشه‌ی فعلی است (یا برعکس) — عنوان‌هایی که بیرونِ آن بمانند از کتابخانه می‌افتند.":
+        "The new folder is inside the current one (or the other way around) — titles left outside it will drop out of the library.",
+    "ریشه‌ی تازه برای دسته «{0}» ثبت شد: {1}\nریشه‌ی قبلی سر جایش ماند — بخشی که جابه‌جا نشده همان‌جا دیده می‌شود. اطلاعاتِ عنوان‌های جابه‌جاشده به مسیر تازه منتقل شد.":
+        ("New root registered for “{0}”: {1}\nThe old root stayed — the part you did not move is still seen there. The moved titles' "
+         "info was carried to the new path."),
+    "ثبت شد: {0} ← {1}\nاطلاعاتِ عنوان‌های جابه‌جاشده به مسیر تازه منتقل شد.":
+        "Registered: {0} ← {1}\nThe moved titles' info was carried to the new path.",
+    "{0} عنوان به مسیر تازه منتقل شد.": "{0} titles were carried to the new path.",
+    "چیدمان به این دسته اجازه‌ی جابه‌جایی نمی‌دهد — سر جایش می‌ماند تا فضای درایوها اجازه دهد.":
+        "The layout cannot grant this category a move — it stays put until the drives' space allows one.",
 }
