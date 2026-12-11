@@ -171,13 +171,59 @@ def test_any_tier_big_on_ssd_moves_only_when_speed_any():
     assert adv.analyze(rows, drives, prof)[0].kind == "ok"
 
 
-def test_multi_drive_category_spread_note():
+def test_spread_category_gets_consolidation_target():
+    # a spread category with tier "any" consolidates onto the current drive
+    # with the most free space — "all files belong on one drive"
     rows = [CatRow("cat", "/x", drive="S:", items=1, size=10 * GB),
             CatRow("cat", "/y", drive="H:", items=1, size=10 * GB)]
     drives = {"S:": _ssd(), "H:": _hdd()}
-    out = adv.analyze(rows, drives, {"cat": {"depends": "no"}})
-    assert out[0].kind == "warn"
-    assert out[0].chip.startswith("•")
+    a = adv.analyze(rows, drives, {"cat": {"depends": "no"}})[0]
+    assert a.kind == "move"
+    assert a.target == "H:"          # 2 TB free beats 400 GB free
+    assert a.chip.startswith("→")
+    assert a.reasons
+
+
+def test_spread_prefers_tier_drive_when_it_fits():
+    rows = [CatRow("cat", "/x", drive="S:", items=1, size=10 * GB),
+            CatRow("cat", "/y", drive="H:", items=1, size=20 * GB)]
+    drives = {"S:": _ssd(free=400 * GB), "H:": _hdd()}
+    a = adv.analyze(rows, drives,
+                    {"cat": {"speed": "high", "depends": "no"}})[0]
+    assert a.kind == "move" and a.target == "S:"
+
+    # the tier drive exists but is too small -> fallback consolidation
+    drives = {"S:": _ssd(free=40 * GB, total=100 * GB), "H:": _hdd()}
+    a = adv.analyze(rows, drives,
+                    {"cat": {"speed": "high", "depends": "no"}})[0]
+    assert a.kind == "move" and a.target == "H:"
+
+
+def test_spread_nospace_when_even_biggest_current_cannot_hold():
+    rows = [CatRow("cat", "/x", drive="H:", items=1, size=3 * TB),
+            CatRow("cat", "/y", drive="S:", items=1, size=1 * TB)]
+    drives = {"S:": _ssd(free=400 * GB, total=1 * TB),
+              "H:": _hdd(free=2 * TB, total=4 * TB)}
+    a = adv.analyze(rows, drives, {"cat": {"depends": "no"}})[0]
+    assert a.kind == "nospace"
+    assert a.chip.startswith("⚠") and a.target == ""
+
+
+def test_spread_no_drive_info_stays_warn():
+    rows = [CatRow("cat", "/x", drive="S:", items=1, size=10 * GB),
+            CatRow("cat", "/y", drive="H:", items=1, size=10 * GB)]
+    a = adv.analyze(rows, {}, {"cat": {"depends": "no"}})[0]
+    assert a.kind == "warn" and a.chip.startswith("•")
+
+
+def test_spread_irreplaceable_still_gets_backup_note():
+    rows = [CatRow("cat", "/x", drive="S:", items=1, size=10 * GB),
+            CatRow("cat", "/y", drive="H:", items=1, size=10 * GB)]
+    drives = {"S:": _ssd(), "H:": _hdd()}
+    prof = {"cat": {"replace": "irreplaceable", "depends": "no"}}
+    a = adv.analyze(rows, drives, prof)[0]
+    assert a.kind == "move"
+    assert len(a.reasons) >= 2
 
 
 def test_missing_root_warns_and_other_categories_still_advised():
