@@ -63,14 +63,19 @@ def _t_names(tree: ast.AST) -> set:
 
 
 def _en_keys() -> set:
-    src = (REPO_ROOT / "i18n_en.py").read_text(encoding="utf-8")
-    tree = ast.parse(src)
+    """EN keys live in the base dictionary (i18n_en.py) plus the advisor
+    report overlay module (i18n_en_report.py) that i18n.T() merges over it."""
     keys = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Dict):
-            for k in node.keys:
-                if isinstance(k, ast.Constant) and isinstance(k.value, str):
-                    keys.add(k.value)
+    for name in ("i18n_en.py", "i18n_en_report.py"):
+        p = REPO_ROOT / name
+        if not p.is_file():
+            continue
+        tree = ast.parse(p.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Dict):
+                for k in node.keys:
+                    if isinstance(k, ast.Constant) and isinstance(k.value, str):
+                        keys.add(k.value)
     return keys
 
 

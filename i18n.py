@@ -33,14 +33,14 @@ LANGUAGES = (("en", "English"), ("fa", "فارسی"))
 # English singular for the number 1 — only a whitelist of words (regular
 # plurals); "1 series" and "21 minutes" stay untouched.
 # Fixes: (1) \b1 matched the "1" inside "1.1" — a decimal fraction
-# stays plural, hence the (?<![\w.]) guard; (2) "matches" was chopped with
-# [:-1] into the nonsense "1 matche" — irregular plurals get a real map.
+#   stays plural, hence the (?<![\w.]) guard; (2) "matches" was chopped with
+#   [:-1] into the nonsense "1 matche" — irregular plurals get a real map.
 _EN_SINGULAR_RE = re.compile(
     r"(?<![\w.])1 (minutes|seconds|hours|days|weeks|episodes|titles|items|files|"
     r"folders|posters|thumbnails|thumbs|matches|results|roots|images|"
     r"videos|documents|archives|tracks|scenes|covers)\b")
 
-_EN_SINGULAR_IRREGULAR = {"matches": "match"}
+_EN_SINGULAR_IRREGULAR = {"matches": "match", "categories": "category"}
 
 
 def fix_en_singular(s: str) -> str:
@@ -110,7 +110,8 @@ def T(text: str) -> str:
     on the fly.
 
     In Persian mode the input is returned as-is (zero string cost). In
-    English mode it is looked up in the i18n_en.EN dictionary; a missing key
+    English mode it is looked up in the i18n_en.EN dictionary merged with
+    the i18n_en_report.EN_REPORT overlay (report keys win); a missing key
     -> the input itself (safe fallback). The dictionary loads lazily so
     importing i18n always stays light."""
     if _LANG == "fa" or not text:
@@ -122,6 +123,13 @@ def T(text: str) -> str:
             from i18n_en import EN as _loaded
         except Exception:
             _loaded = {}
+        try:
+            # the advisor's graphical report keeps its strings in a dedicated
+            # module — report keys win over the base dictionary
+            from i18n_en_report import EN_REPORT as _report
+            _loaded = {**_loaded, **_report}
+        except Exception:
+            pass
         globals()["_EN"] = _loaded
         return _loaded.get(text, text)
 
