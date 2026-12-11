@@ -1,0 +1,36 @@
+"""Per-release working files and the "read this first" sheet have no
+place in the repo.
+
+One such report was committed by accident and, because it contained
+"the next release number of that time", the version guard failed on every
+platform. The packaging helper sheet repeated the same mistake — it is
+not repository content (the repo tests only see .md
+files, so CI stayed green and the error stayed hidden). If such files are
+committed again, this test fails with a clear message and the exact
+command to run.
+"""
+if not (REPO_ROOT / ".git").exists():
+    pytest.skip("no .git — fallback walk mode")
+try:
+    r = subprocess.run(["git", "ls-files", "-z"], cwd=REPO_ROOT,
+                       capture_output=True, timeout=60, check=True)
+except (OSError, subprocess.SubprocessError):
+    pytest.skip("git unavailable")
+bad_artifact, bad_readme = [], []
+for raw in r.stdout.split(b"\x00"):
+    if not raw:
+        continue
+    name = raw.decode("utf-8", "replace")
+    base = Path(name).name
+    if _LOCAL_ARTIFACT_RE.match(base):
+        bad_artifact.append(name)
+    elif _DELIVERY_README_RE.match(base):
+        bad_readme.append(name)
+assert not bad_artifact, (
+    "per-release working files (reports/notes/patches) are local "
+    "artifacts, not repo content — run: git rm --cached <file> (files stay "
+    f"local; the *.patch and *-report*.md rules in .gitignore keep them out): {bad_artifact}")
+assert not bad_readme, (
+    "_READ-ME-FIRST* is the local packaging helper sheet, not repo "
+    'content — run: git rm --cached "_READ-ME-FIRST.fa.txt"  '
+    f"(file stays local; .gitignore keeps it out): {bad_readme}")
