@@ -76,3 +76,72 @@ def test_main_window_smoke(qapp, tmp_path, monkeypatch):
     finally:
         store.close()
         shutil.rmtree(str(tmp), ignore_errors=True)
+
+
+def test_advisor_dialog_smoke(qapp, tmp_path):
+    """The relocation advisor must construct offscreen, save the four
+    answers into the store and rebuild around a re-pointed root."""
+    import advisor as adv
+    from ui.advisor import AdvisorDialog
+
+    demo = _demo_root(tmp_path)
+    store = Store(tmp_path / "config.json")
+    try:
+        store.set_roots([{"path": str(demo), "category": "فیلم"}])
+        dlg = AdvisorDialog(store, [], None)
+        qapp.processEvents()
+        assert dlg._rows, "advisor dialog built no category rows"
+        assert store.advisor_profiles(), "answers were not saved to the config"
+        # answers survive a rebuild (the map reads them back from the store)
+        dlg.rebuild()
+        qapp.processEvents()
+        assert dlg._rows, "advisor rebuild lost the category rows"
+        assert not getattr(dlg, "rescan_needed")
+        dlg.deleteLater()
+        qapp.processEvents()
+    finally:
+        store.close()
+
+
+def test_advisor_register_moved_flow(qapp, tmp_path, monkeypatch):
+    """“Register new location” must re-point the stored root, flag the
+    rescan and rebuild the map around the new place — no file touched."""
+    import advisor as adv
+    from PySide6.QtWidgets import QFileDialog, QMessageBox
+    from ui.advisor import AdvisorDialog
+
+    demo = _demo_root(tmp_path)
+    store = Store(tmp_path / "config.json")
+    try:
+        store.set_roots([{"path": str(demo), "category": "فیلم"}])
+        dlg = AdvisorDialog(store, [], None)
+        qapp.processEvents()
+        cat = next(iter(dlg._rows))
+        row = dlg._rows[cat]["rows"][0]
+
+        moved = tmp_path / "moved-place"
+        (moved / "Movie A").mkdir(parents=True)
+        monkeypatch.setattr(QFileDialog, "getExistingDirectory",
+                            staticmethod(lambda *a, **k: str(moved)))
+        monkeypatch.setattr(QMessageBox, "information",
+                            staticmethod(lambda *a, **k: QMessageBox.StandardButton.Ok))
+        dlg._register_moved(row)
+        qapp.processEvents()
+
+        assert dlg.rescan_needed, "registering a move must request a rescan"
+        assert adv.same_path(store.roots()[0]["path"], str(moved))
+        newrow = dlg._rows[cat]["rows"][0]     # rebuilt around the new place
+        assert adv.same_path(newrow.root, str(moved))
+
+        # picking the SAME path again is blocked before anything is stored
+        dlg.rescan_needed = False
+        monkeypatch.setattr(QMessageBox, "warning",
+                            staticmethod(lambda *a, **k: QMessageBox.StandardButton.Ok))
+        dlg._register_moved(row)
+        qapp.processEvents()
+        assert not dlg.rescan_needed, "same-path pick must not register anything"
+        assert adv.same_path(store.roots()[0]["path"], str(moved))
+        dlg.deleteLater()
+        qapp.processEvents()
+    finally:
+        store.close()

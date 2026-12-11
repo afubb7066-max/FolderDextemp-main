@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 **فارسی:** [CHANGELOG.fa.md](CHANGELOG.fa.md)
 **Official repository:** [mohammadjafari-dev/FolderDex](https://github.com/mohammadjafari-dev/FolderDex)
 
+## [Unreleased]
+
+### Added
+
+- Relocation advisor (stage 1, read-only) — 🧭 in the library toolbar: the
+  current map of every category (root, drive type SSD/HDD, titles, size),
+  four per-category answers saved with the config, and a suggestion with its
+  reasons spelled out. Categories another program depends on are never
+  advised to move, the suggested target keeps its headroom free, and nothing
+  is moved, copied or deleted — after a hand-done move, "📍 Register new
+  location" re-points the root and the library rescans automatically
+
 ## [1.0.0] - 2026-11-18
 
 The first stable release — everything below is what FolderDex 1.0.0 is.

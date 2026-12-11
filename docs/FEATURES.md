@@ -151,6 +151,16 @@ Language: [English](FEATURES.md) · [فارسی](FEATURES.fa.md)
   (`folderdex-diag.log`) next to the app
 - Run from source with Python 3.11–3.13 (`run.bat` / `debug.bat` / `diag.bat`;
   the scripts accept 3.11+, newer versions are untested)
+- Relocation advisor (read-only): from the drive types (SSD/HDD), free space
+  and four answers per category (replaceability, speed importance, usage
+  frequency, dependency on another program) it suggests where each category
+  belongs — with the reasoning spelled out; no file is ever moved by the app
+- After you move a folder yourself, "📍 Register new location" re-points the
+  category's root from inside the advisor; watch state and title info survive,
+  and the library rescans to learn the new place
+- Guards: categories another program depends on only get a warning, the
+  suggested target keeps its headroom free, and an empty or nested folder
+  pick asks for confirmation before anything is recorded
 
 ## Legacy names & compatibility
 
@@ -185,3 +195,7 @@ so that files written by older versions keep working:
   that nothing ever touches the user's files, and it needs an opt-in setting
   plus Windows-only testing. Custom covers live in `.covers/` inside the app
   folder instead.
+- Stages 2 and 3 of the relocation feature (copy-and-verify where the source
+  stays, then a journaled full move with ping-pong placement between two
+  full drives) stay out of scope until each one survives interruption,
+  disk-full and drive-unplug tests.
