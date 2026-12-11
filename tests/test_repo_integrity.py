@@ -540,7 +540,7 @@ def test_working_files_are_not_tracked():
         "artifacts, not repo content — run: git rm --cached <file> (files stay "
         f"local; the *.patch and *-report*.md rules in .gitignore keep them out): {bad_artifact}")
     assert not bad_readme, (
-        '_READ-ME-FIRST* is the local packaging helper sheet, not repo '
+        "_READ-ME-FIRST* is the local packaging helper sheet, not repo "
         'content — run: git rm --cached "_READ-ME-FIRST.fa.txt"  '
         f"(file stays local; .gitignore keeps it out): {bad_readme}")
 
@@ -719,13 +719,16 @@ def test_every_literal_passed_to_tr_or_t_is_translated():
                     if arg.value == "":
                         continue
                     call_sites.setdefault(arg.value, p.name)
-    en_tree = ast.parse((REPO_ROOT / "i18n_en.py").read_text(encoding="utf-8"))
     keys = set()
-    for node in ast.walk(en_tree):
-        if isinstance(node, ast.Dict):
-            for k in node.keys:
-                if isinstance(k, ast.Constant) and isinstance(k.value, str):
-                    keys.add(k.value)
+    # the base dictionary (i18n_en.py) plus the advisor report overlay
+    # module (i18n_en_report.py) that i18n.T() merges over it
+    for dict_file in ("i18n_en.py", "i18n_en_report.py"):
+        en_tree = ast.parse((REPO_ROOT / dict_file).read_text(encoding="utf-8"))
+        for node in ast.walk(en_tree):
+            if isinstance(node, ast.Dict):
+                for k in node.keys:
+                    if isinstance(k, ast.Constant) and isinstance(k.value, str):
+                        keys.add(k.value)
     missing = sorted(set(call_sites) - keys)
     assert not missing, \
         f"literals passed to tr()/T() without an i18n_en entry: {missing[:10]} ..."
