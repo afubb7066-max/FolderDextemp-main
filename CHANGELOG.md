@@ -18,6 +18,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   advised to move, the suggested target keeps its headroom free, and nothing
   is moved, copied or deleted — after a hand-done move, "📍 Register new
   location" re-points the root and the library rescans automatically
+- Advisor graphical report — a top "📊 Overall report" panel that states in
+  one plain sentence where every category belongs ("All files of category X
+  belong on Drive D: (spinning disk)"), colored counters (ready to move /
+  already in the right place / need your decision), and per category a
+  colored verdict chip, a source→target drive flow row and themed usage
+  bars whose gold segment marks where the category sits now and where it
+  will land after the move — everything re-analyzes live on every answer
+  change, with no extra button to press
+
+### Changed
+
+- A category spread over several drives now gets ONE consolidation target
+  ("all files of this category belong on Drive Y") instead of a dead-end
+  spread warning: the preferred tier (SSD/HDD) first, else the current
+  drive with the most free space, and an honest "no drive can hold it in
+  one place" when nothing fits
+- "🔁 Refresh map" is now "🔄 Check and analyze again"
+
+### Fixed
+
+- Advisor verdict chips translate at call time — the module-level constants
+  froze the first import's language, so a Persian user could get English
+  chips ("⚠ Not enough space")
+- "1 categories" → "1 category" in English UI texts
 
 ## [1.0.0] - 2026-11-18
 
