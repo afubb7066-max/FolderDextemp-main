@@ -78,23 +78,54 @@ def test_main_window_smoke(qapp, tmp_path, monkeypatch):
         shutil.rmtree(str(tmp), ignore_errors=True)
 
 
-def test_advisor_dialog_smoke(qapp, tmp_path):
-    """The relocation advisor must construct offscreen, save the four
-    answers into the store and rebuild around a re-pointed root."""
+def test_advisor_dialog_smoke(qapp, tmp_path, monkeypatch):
+    """The relocation advisor must construct offscreen, draw the graphical
+    verdict (colored chip, source→target flow, usage bars, overall report),
+    save the four answers into the store and rebuild around a re-pointed
+    root."""
+    from types import SimpleNamespace
+
+    import advisor as adv
+    from PySide6.QtWidgets import QLabel
     from ui.advisor import AdvisorDialog
+
+    # synthetic drives: the demo root sits on a nearly-full HDD, an SSD exists
+    monkeypatch.setattr(adv, "drive_key", lambda p: "H:")
+    monkeypatch.setattr(adv, "drive_map", lambda paths, probe=None: {
+        "H:": adv.DriveInfo("H:", 2 << 40, 200 << 30, "hdd"),
+        "S:": adv.DriveInfo("S:", 1 << 40, 400 << 30, "ssd")})
 
     demo = _demo_root(tmp_path)
     store = Store(tmp_path / "config.json")
     try:
         store.set_roots([{"path": str(demo), "category": "فیلم"}])
-        dlg = AdvisorDialog(store, [], None)
+        items = [SimpleNamespace(path=demo, size_bytes=100 << 30)]
+        dlg = AdvisorDialog(store, items, None)
         qapp.processEvents()
         assert dlg._rows, "advisor dialog built no category rows"
+        entry = dlg._rows["فیلم"]
         assert store.advisor_profiles(), "answers were not saved to the config"
+        assert dlg._summary is not None, "the overall report panel is missing"
+        # asking for speed must produce a graphical move verdict to the SSD
+        combo = entry["combos"]["speed"]
+        combo.setCurrentIndex(combo.findData("high"))
+        qapp.processEvents()
+        assert entry["chip"].objectName() == "AdvChipMove"
+        assert not entry["flow_host"].isHidden(), "no source→target flow row"
+        flow_texts = " ".join(w.text() for w in
+                              entry["flow_host"].findChildren(QLabel))
+        assert "S:" in flow_texts, "the flow row must name the target drive"
+        assert entry["src_bars"], "no usage bar for the current drive"
+        assert entry["src_bars"][0]._used > 0
+        assert entry["tgt_bar"] is not None and entry["tgt_bar"]._mark > 0
+        texts = " ".join(w.text() for w in dlg._summary.findChildren(QLabel))
+        from i18n import disp_cat  # the category display name follows the language
+        assert disp_cat("فیلم") in texts and "S:" in texts, \
+            "the overall report must name the category and the target drive"
         # answers survive a rebuild (the map reads them back from the store)
         dlg.rebuild()
         qapp.processEvents()
-        assert dlg._rows, "advisor rebuild lost the category rows"
+        assert dlg._rows["فیلم"]["chip"].objectName() == "AdvChipMove"
         assert not getattr(dlg, "rescan_needed")
         dlg.deleteLater()
         qapp.processEvents()
