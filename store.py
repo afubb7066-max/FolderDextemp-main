@@ -1905,6 +1905,23 @@ class Store:
         self.config["advisor_profiles"] = clean
         self.save_config()
 
+    def advisor_drives(self) -> dict:
+        """Per-drive settings of the relocation advisor, {key: {...}} —
+        kind / use / suspect / reserve_pct / windows. Detection stays the
+        baseline; this only stores the user's corrections."""
+        d = self.config.get("advisor_drives")
+        return d if isinstance(d, dict) else {}
+
+    def set_advisor_drives(self, d: dict):
+        """Replace the per-drive advisor settings wholesale; non-dict entries
+        are dropped so the config stays clean."""
+        clean = {}
+        for k, v in (d or {}).items():
+            if isinstance(k, str) and k.strip() and isinstance(v, dict):
+                clean[k] = v
+        self.config["advisor_drives"] = clean
+        self.save_config()
+
     @property
     def compute_durations(self) -> bool:
         return bool(self.config.get("compute_durations", True))
