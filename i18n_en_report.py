@@ -134,7 +134,7 @@ EN_REPORT = {
 
     # ---- the three-page dialog ----
     "این پنجره فقط می‌خواند و پیشنهاد می‌دهد — هیچ فایلی جابه‌جا یا حذف نمی‌شود. تو به هر دسته می‌گویی چه می‌خواهی، «تحلیل» را می‌زنی و برنامه بهترین چیدمانِ نهایی همه‌ی دسته‌ها را روی پارتیشن‌ها نشان می‌دهد: هر دسته کجا باید باشد و برای رسیدن به آن چقدر فضا لازم است. هر دسته‌ای که روی چند درایو پخش است، در چیدمان نهایی یک‌جا می‌شود؛ فقط دسته‌های بزرگ‌تر از هر درایو تقسیم می‌شوند. بعد خودت پوشه‌ها را جابه‌جا می‌کنی و با «📍 مکان تازه را ثبت کن» مسیرهای تازه را معرفی می‌کنی؛ وضعیت تماشا و اطلاعاتِ عنوان‌ها حفظ می‌شود.":
-        ("This window only reads and suggests — no file is moved or deleted. You tell each category what it is, press “Analyze", "
+        ("This window only reads and suggests — no file is moved or deleted. You tell each category what it is, press “Analyze”, "
          "and the app shows the best FINAL arrangement of all categories across the partitions: where each one belongs and how much "
          "space it takes to get there. A category spread over several drives is gathered onto ONE drive in the final layout; only "
          "categories bigger than every drive are split. You then move the folders yourself and register the new places with "
