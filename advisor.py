@@ -14,6 +14,15 @@ drives), what charges only the NET bytes (99 GiB of a category already on E
 mean just 1 GiB has to arrive there), and what lets the report state an
 honest global deficit instead of a dead-end "not enough space".
 
+CONSOLIDATION FIRST: a category scattered over several drives is gathered
+onto exactly ONE drive — chosen by the category's size, its importance
+(the user's answers: irreplaceable / speed / usage) and each drive's kind
+(NVMe / SATA SSD / HDD). The verdict is always an explicit assignment
+("this category belongs on drive X"), never a blessing of the current
+scatter. Only a category too big for ANY single drive may span more than
+one drive — it then spreads over the FEWEST drives possible, still whole
+per title, and the report says so honestly.
+
 Read-only contract: nothing is moved, copied or deleted. The user performs
 the moves by hand and then registers the new locations (the dialog's result
 page); only the recorded root paths and the titles' meta move in the app.
@@ -44,9 +53,10 @@ Hard rules, in order of strength:
 Capacity model: capacity(D) = free(D) + movable library bytes on D − reserve.
 Categories kept fixed are NOT movable, so they free nothing. Arrivals consume
 capacity net of what is already on the target. When a category does not fit
-whole on any eligible drive it splits at TITLE level across the fewest
-drives (a title is never cut in two); only titles that fit nowhere count
-into the deficit — each byte exactly once, with the blocking rule named.
+whole on ANY eligible drive — even after everything else is re-laid — it
+spans the FEWEST drives at TITLE level (a title is never cut in two); only
+titles that fit nowhere count into the deficit — each byte exactly once,
+with the blocking rule named.
 """
 from __future__ import annotations
 
@@ -189,6 +199,7 @@ class Advice:
     lands: dict = field(default_factory=dict)     # drive -> net bytes arriving
     deficit: int = 0      # bytes of titles that fit nowhere (counted once)
     blocked_by: str = ""  # BLOCK_* code naming the rule that blocked
+    hosts: int = 0        # drives hosting the category under the verdict
 
 
 @dataclass
@@ -694,16 +705,18 @@ def _blocked_rule(drives, prof, missing, movable):
 # the first import's language (Persian users could get English chips)
 
 
-def _chip_stay():
-    return T("✓ همین‌جا درست است")
+def _chip_stay(key):
+    """The assignment-first chip for a category whose place is drive `key`."""
+    return T("✓ روی {0} بماند").format(drive_label(key))
 
 
 def _chip_move(key):
     return T("→ ببر به {0}").format(drive_label(key))
 
 
-def _chip_split():
-    return T("⇄ بین چند درایو تقسیم می‌شود")
+def _chip_split(n):
+    """Unification is physically impossible — say so with the drive count."""
+    return T("⇄ یک‌جا جا نمی‌شود — روی {0} درایو").format(_fa_num(n))
 
 
 def _chip_unplaced():
@@ -749,36 +762,39 @@ def _blocked_text(rule) -> str:
 
 
 def _place_reasons(prof, d, lands, reasons):
-    """Why this destination — the rules behind the verdict, card-worthy
-    line first."""
+    """Why this destination — the rules behind the verdict. Appended AFTER
+    the assignment lines (the assignment is always the first thing the user
+    reads; the rationale follows)."""
     moved_in = sum(int(v) for v in (lands or {}).values())
     if d is not None:
         if _prefers_fast(prof) and d.is_fast():
             if d.windows:
-                reasons.insert(0, T("درایو سریعِ غیرویندوزیِ دیگری جای کافی "
-                                    "نداشت — {0} بهترین گزینه‌ی باقی‌مانده "
-                                    "است.").format(drive_label(d.key)))
+                reasons.append(T("درایو سریعِ غیرویندوزیِ دیگری جای کافی "
+                                 "نداشت — {0} بهترین گزینه‌ی باقی‌مانده "
+                                 "است.").format(drive_label(d.key)))
             else:
-                reasons.insert(0, T("سرعت برای این دسته مهم است — {0} این "
-                                    "سرعت را می‌دهد.").format(drive_label(d.key)))
+                reasons.append(T("سرعت برای این دسته مهم است — {0} این "
+                                 "سرعت را می‌دهد.").format(drive_label(d.key)))
         elif _prefers_hdd(prof) and d.kind == "hdd":
             if d.suspect:
-                reasons.insert(0, T("دیسک مکانیکی سالمی با جای کافی نبود — "
-                                    "درایو مشکوک فقط برای داده‌ی آسان‌دانلود "
-                                    "مجاز است و چیزی بهتر نمانده است."))
+                reasons.append(T("دیسک مکانیکی سالمی با جای کافی نبود — "
+                                 "درایو مشکوک فقط برای داده‌ی آسان‌دانلود "
+                                 "مجاز است و چیزی بهتر نمانده است."))
             else:
-                reasons.insert(0, T("این دسته به سرعت نیاز ندارد — روی دیسک "
-                                    "مکانیکی درست است و درایوهای سریع برای "
-                                    "کارهای سریع خالی می‌مانند."))
+                reasons.append(T("این دسته به سرعت نیاز ندارد — روی دیسک "
+                                 "مکانیکی درست است و درایوهای سریع برای "
+                                 "کارهای سریع خالی می‌مانند."))
         elif d.suspect:
-            reasons.insert(0, T("هیچ درایو سالمی جای کافی نداشت — {0} تنها "
-                                "گزینه‌ی باقی‌مانده بود.")
+            reasons.append(T("هیچ درایو سالمی جای کافی نداشت — {0} تنها "
+                             "گزینه‌ی باقی‌مانده بود.")
                            .format(drive_label(d.key)))
         elif prof.replace == "irreplaceable":
-            reasons.insert(0, T("جایگزین‌ناپذیر — روی درایوی سالم نشسته "
-                                "است."))
+            reasons.append(T("جایگزین‌ناپذیر — روی درایوی سالم نشسته "
+                             "است."))
         else:
-            reasons.insert(0, T("این مقصد کمترین جابه‌جایی داده را دارد."))
+            reasons.append(T("بین درایوهای جا‌دار، {0} بهترین تطابق را با "
+                             "حجم، اهمیت و نوع این دسته داشت.")
+                           .format(drive_label(d.key)))
     if moved_in > 0:
         reasons.append(T("حجمی که باید جابه‌جا شود: {0}.").format(_size(moved_in)))
     if prof.replace == "irreplaceable":
@@ -804,9 +820,9 @@ class _Placement:
 def _distribute(titles, chosen, remaining):
     """Fill `chosen` drives with WHOLE titles, preference order first, each
     drive until its room runs out; titles already on a chosen drive stay
-    (they cost nothing). `remaining` is mutated: a drive's future capacity
-    loses both the net arrivals and the bytes that will now never leave it
-    (the stays)."""
+    (they cost nothing). `remaining` supplies the room budgets and is NOT
+    mutated — the caller applies the returned placement's cost (lands +
+    stays) to the shared capacity, so trials can run freely."""
     p = _Placement()
     pool = sorted(titles, key=lambda t: -int(t.size))
     assigned = [False] * len(pool)
@@ -831,7 +847,6 @@ def _distribute(titles, chosen, remaining):
                 p.out[t.drive] = p.out.get(t.drive, 0) + t.size
             p.rows[(t.drive, k)] = p.rows.get((t.drive, k), 0) + t.size
             p.assigns.append((t, k))
-        remaining[k] = room - p.stays_bytes.get(k, 0)
     p.unplaced = [t for i, t in enumerate(pool) if not assigned[i]]
     return p
 
@@ -854,12 +869,16 @@ def _unify(titles, target):
 
 
 def _place_one(cat, prof, titles, drives, remaining, on, movable, total):
-    """The final-layout verdict for one movable category.
+    """The final-layout verdict for one movable category — consolidation
+    first.
 
-    Whole-on-one-drive first (a manual pin picks the drive); only when no
-    eligible drive can hold the category does it split at title level across
-    the fewest drives — and only titles that fit NOWHERE count into the
-    deficit, each byte exactly once, with the blocking rule named."""
+    The verdict is always an explicit assignment: the category belongs on
+    ONE drive (a manual pin picks it). Only when no eligible drive can hold
+    the category whole — even after everything else is re-laid — does it
+    span the FEWEST drives at title level; that split is stated honestly,
+    never dressed up as "the current spread is fine". Only titles that fit
+    NOWHERE count into the deficit, each byte exactly once, with the
+    blocking rule named."""
     reasons: list = []
     pin = str(prof.pin or "")
     pin_ok = bool(pin) and pin in (drives or {}) and drives[pin].use
@@ -869,6 +888,8 @@ def _place_one(cat, prof, titles, drives, remaining, on, movable, total):
                          "را گرفتند.").format(drive_label(pin)))
     ranked = _rank_drives(drives, prof, total, on, remaining,
                           pin if pin_ok else "")
+    src_drives = sorted(k for k, v in (on or {}).items() if v > 0)
+    scattered = len(src_drives) > 1
     # A category landing on k frees only the OTHER movable bytes there — its
     # own bytes stay. The on-drive terms cancel out of the fit test, so the
     # test is against the WHOLE size, and landing consumes exactly total
@@ -877,10 +898,18 @@ def _place_one(cat, prof, titles, drives, remaining, on, movable, total):
         p = _unify(titles, pin)
         remaining[pin] -= total
         a = Advice(cat, "stay" if not p.lands.get(pin) else "move",
-                   _chip_stay() if not p.lands.get(pin) else _chip_move(pin),
-                   pin, [T("انتخاب دستی تو: این دسته باید روی {0} باشد.")
-                         .format(drive_label(pin))],
-                   p.lands)
+                   _chip_stay(pin) if not p.lands.get(pin)
+                   else _chip_move(pin),
+                   pin, [], p.lands)
+        if a.kind == "stay":
+            a.reasons.append(T("جای این دسته {0} است — همه‌ی فایل‌هایش "
+                                "همین حالا یک‌جا همان‌جاست.")
+                             .format(drive_label(pin)))
+        else:
+            a.reasons.append(T("همه‌ی فایل‌های این دسته باید روی {0} "
+                               "یک‌جا شوند.").format(drive_label(pin)))
+        a.reasons.append(T("انتخاب دستی تو: این دسته باید روی {0} باشد.")
+                         .format(drive_label(pin)))
         _place_reasons(prof, drives.get(pin), p.lands, a.reasons)
         return a, p
 
@@ -893,24 +922,29 @@ def _place_one(cat, prof, titles, drives, remaining, on, movable, total):
         p = _unify(titles, target)
         remaining[target] -= total
         kind = "move" if p.lands.get(target) else "stay"
-        chip = _chip_stay() if kind == "stay" else _chip_move(target)
-        a = Advice(cat, kind, chip, target, list(reasons), p.lands)
-        _place_reasons(prof, drives.get(target), p.lands, a.reasons)
+        chip = _chip_stay(target) if kind == "stay" else _chip_move(target)
+        a = Advice(cat, kind, chip, target, [], p.lands)
         if kind == "stay":
-            a.reasons.insert(0, T("همین‌جا درست است — نیازهای این دسته "
-                                  "برآورده است."))
-        elif on.get(target, 0) > 0:
-            a.reasons.insert(1, T("{0} از این دسته همین حالا روی {1} است — "
-                                  "فقط {2} باید جابه‌جا شود.")
-                             .format(_size(on.get(target, 0)),
-                                     drive_label(target),
-                                     _size(p.lands.get(target, 0))))
+            a.reasons.append(T("جای این دسته {0} است — همه‌ی فایل‌هایش "
+                                "همین حالا یک‌جا همان‌جاست.")
+                             .format(drive_label(target)))
+        else:
+            a.reasons.append(T("همه‌ی فایل‌های این دسته باید روی {0} "
+                               "یک‌جا شوند.").format(drive_label(target)))
+            if scattered:
+                a.reasons.append(T("الان روی {0} پخش است — برای یک‌جا شدن، "
+                                   "{1} باید جابه‌جا شود.")
+                                 .format("، ".join(drive_label(k)
+                                                   for k in src_drives),
+                                         _size(sum(int(v) for v
+                                                   in p.lands.values()))))
+        _place_reasons(prof, drives.get(target), p.lands, a.reasons)
         return a, p
 
-    # nothing holds the category whole — split at title level
-    # drives that already host parts stay in the set (stays cost nothing);
-    # room is then topped up from the roomiest eligible drives so the
-    # category spreads over the FEWEST drives
+    # no eligible drive holds the category whole — the honest consolidation
+    # answer: span the FEWEST drives (pin first, then where its pieces
+    # already sit, then the roomiest), then retire any drive that only
+    # barely made the cut. A title is never cut in two.
     chosen: list = []
     if pin_ok:
         chosen.append(pin)
@@ -926,14 +960,56 @@ def _place_one(cat, prof, titles, drives, remaining, on, movable, total):
         acc += remaining.get(k, 0)
     p = _distribute(titles, chosen, remaining)
     deficit = sum(int(t.size) for t in p.unplaced)
-    if not p.lands and not deficit:
-        # the current spread already IS the optimal layout — nothing moves
-        a = Advice(cat, "stay", _chip_stay(), "",
-                   [T("پخشِ فعلی این دسته همان چیدمان درست است — هیچ عنوانی "
-                      "جابه‌جا نمی‌شود.")], p.lands)
+    if deficit == 0:
+        # retire expendable drives while every title keeps a place AND no
+        # drive is pushed past its real capacity (net arrivals must fit
+        # what is truly free after this category's own bytes stop counting
+        # as freeable) — the fewest hosting drives is the closest a
+        # too-big category gets to one place
+        hosts = len(p.stays | set(p.lands))
+        while True:
+            picked = None
+            for k in sorted((x for x in chosen if not (pin_ok and x == pin)),
+                            key=lambda x: (remaining.get(x, 0), x)):
+                trial = [x for x in chosen if x != k]
+                if not trial:
+                    continue
+                p2 = _distribute(titles, trial, remaining)
+                d2 = sum(int(t.size) for t in p2.unplaced)
+                h2 = len(p2.stays | set(p2.lands))
+                fits = all(remaining.get(kk, 0) - int(p2.lands.get(kk, 0))
+                           - int(p2.stays_bytes.get(kk, 0)) >= 0
+                           for kk in trial)
+                if d2 == 0 and h2 < hosts and fits:
+                    picked = (trial, p2, h2)
+                    break
+            if picked is None:
+                break
+            chosen, p, hosts = picked
+    for k, v in p.lands.items():
+        remaining[k] = remaining.get(k, 0) - int(v)
+    for k, v in p.stays_bytes.items():
+        remaining[k] = remaining.get(k, 0) - int(v)
+    hosts_set = p.stays | set(p.lands)
+    if deficit == 0 and len(hosts_set) <= 1:
+        # whole on ONE drive — a true single-place verdict (the reserve or
+        # another rule may have blocked the formal fit test, but nothing
+        # moves and nothing is scattered)
+        host = next(iter(hosts_set), "")
+        a = Advice(cat, "stay",
+                   _chip_stay(host) if host else _chip_warn(),
+                   host, list(reasons), p.lands)
+        if host:
+            a.reasons.append(T("جای این دسته {0} است — همه‌ی فایل‌هایش "
+                                "همین حالا یک‌جا همان‌جاست.")
+                             .format(drive_label(host)))
+        else:
+            a.reasons.append(T("عنوانی از این دسته برای چیدن پیدا نشد — "
+                               "چیزی برای جابه‌جا کردن نیست."))
+        _place_reasons(prof, drives.get(host), p.lands, a.reasons)
         return a, p
     kind = "split"
-    chip = _chip_split()
+    chip = _chip_split(len(hosts_set))
     if deficit:
         kind = "unplaced"
         chip = _chip_unplaced() if deficit < total \
@@ -946,16 +1022,21 @@ def _place_one(cat, prof, titles, drives, remaining, on, movable, total):
     elif pin_ok:
         reasons.append(T("روی {0} کامل جا نشد — بقیه در سطح عنوان تقسیم شد.")
                        .format(drive_label(pin)))
-    if len(p.stays | set(p.lands)) > 1:
-        reasons.insert(0, T("روی هیچ درایوی کامل جا نمی‌شود — بین {0} درایو "
-                            "در سطح عنوان تقسیم شد؛ هیچ عنوانی دو تکه "
-                            "نمی‌شود.").format(_fa_num(len(p.stays | set(p.lands)))))
+    if len(hosts_set) > 1:
+        reasons.insert(0, T("این دسته از هر درایوی بزرگ‌تر است — کاملِ "
+                            "یک‌جا جا نمی‌شود؛ کمترین حالت: بین {0} درایو "
+                            "پخش می‌شود؛ هیچ عنوانی دو تکه نمی‌شود.")
+                       .format(_fa_num(len(hosts_set))))
+        if not p.lands:
+            reasons.append(T("هیچ جابه‌جایی لازم نیست — تکه‌ها همین‌طور "
+                             "پخش می‌مانند؛ برای یک‌جا شدن به درایوی "
+                             "بزرگ‌تر نیاز است."))
     for k in sorted(p.lands, key=lambda x: -p.lands[x]):
         if p.lands[k]:
             reasons.append(T("{0} به {1} می‌آید.").format(_size(p.lands[k]),
                                                           drive_label(k)))
     a = Advice(cat, kind, chip, "", reasons, p.lands, deficit,
-               p.blocked_by)
+               p.blocked_by, len(hosts_set))
     return a, p
 
 
@@ -1029,7 +1110,10 @@ def _merge_steps(steps):
 def _force_stay(cat, prof, titles, drives, movable):
     """Last resort of the coherence pass: every title keeps its current
     drive when the hard rules allow it; titles whose drive is not eligible
-    (off / suspect-forbidden) have no place and count into the deficit."""
+    (off / suspect-forbidden) have no place and count into the deficit.
+    A category spread over several drives keeps its pieces apart — the
+    verdict then says honestly that it could not be consolidated, never
+    that the scatter is "fine"."""
     p = _Placement()
     reasons = [T("چیدمان به این دسته اجازه‌ی جابه‌جایی نمی‌دهد — سر جایش "
                  "می‌ماند تا فضای درایوها اجازه دهد.")]
@@ -1042,7 +1126,7 @@ def _force_stay(cat, prof, titles, drives, movable):
         else:
             p.unplaced.append(t)
     deficit = sum(int(t.size) for t in p.unplaced)
-    kind, chip = "stay", _chip_stay()
+    host_drives = {k for k, v in p.stays_bytes.items() if v > 0}
     if deficit:
         kind = "unplaced"
         chip = _chip_unplaced() if deficit < sum(int(t.size)
@@ -1053,8 +1137,17 @@ def _force_stay(cat, prof, titles, drives, movable):
         reasons.append(T("{0} از عناوین این دسته روی هیچ درایو مجازی جا "
                          "نمی‌شود ({1}).").format(_size(deficit),
                                                   _blocked_text(rule)))
+    elif len(host_drives) > 1:
+        kind = "split"
+        chip = _chip_split(len(host_drives))
+    elif host_drives:
+        kind = "stay"
+        chip = _chip_stay(next(iter(host_drives)))
+    else:
+        kind = "stay"
+        chip = _chip_warn()
     return Advice(cat, kind, chip, "", reasons, dict(p.lands), deficit,
-                  p.blocked_by), p
+                  p.blocked_by, len(host_drives)), p
 
 
 def relayout(rows, titles, drives, profiles):
@@ -1064,7 +1157,9 @@ def relayout(rows, titles, drives, profiles):
     Every movable library byte is treated as picked up: a drive's capacity
     for the library is its free space plus the movable bytes it hosts, minus
     the reserve. Path-dependent and offline categories are fixed — they free
-    nothing and never move. Returns (advices in the rows' category order,
+    nothing and never move. Every movable category gets ONE assigned drive
+    (consolidation first); a category too big for any single drive spans the
+    fewest possible. Returns (advices in the rows' category order,
     LayoutReport). Pure math over cached data: read-only, cheap enough to
     run on every Analyze press."""
     grouped: dict = {}
