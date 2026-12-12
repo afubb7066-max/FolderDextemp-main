@@ -16,13 +16,17 @@ same disk sit together. Kind (NVMe / SATA SSD / HDD), "use for the library",
 auto-detected (hwinfo.probe_drive, live — never a persisted per-letter
 guess) and stay manually correctable.
 
-Page 2 (result): the final layout — per-drive cards with the four-line
-space accounting (free now / after the outgoing / what must arrive / final
-free and its distance to the reserve), the from→to list, the suggested
-manual carrying order (only what fits at each moment; a deadlock names the
-temporary space it needs) and the honest deficit. "Register new location" lives here: a fully-moved root is re-pointed, a partly-moved one gains a
-NEW root for the same category, and the moved titles' info (watch state,
-rating, cover) travels to the new path via store.move_item.
+Page 2 (result): the final layout — the "📋 What goes where" list first
+(one explicit line per category: where it sits now → the ONE drive it must
+end up on → the bytes to move), then the per-drive cards with the
+four-line space accounting (free now / after the outgoing / what must
+arrive / final free and its distance to the reserve), the from→to list,
+the suggested manual carrying order (only what fits at each moment; a
+deadlock names the temporary space it needs) and the honest deficit.
+"Register new location" lives here: a fully-moved root is re-pointed, a
+partly-moved one gains a NEW root for the same category, and the moved
+titles' info (watch state, rating, cover) travels to the new path via
+store.move_item.
 
 All the reasoning lives in advisor.py; this module is only the Qt skin. No
 file operation ever happens here — the user moves folders by hand.
@@ -207,7 +211,9 @@ class AdvisorDialog(QDialog):
             "نمی‌شود. تو به هر دسته می‌گویی چه می‌خواهی، «تحلیل» را می‌زنی و "
             "برنامه بهترین چیدمانِ نهایی همه‌ی دسته‌ها را روی پارتیشن‌ها نشان "
             "می‌دهد: هر دسته کجا باید باشد و برای رسیدن به آن چقدر فضا لازم "
-            "است. بعد خودت پوشه‌ها را جابه‌جا می‌کنی و با «📍 مکان تازه را ثبت "
+            "است. هر دسته‌ای که روی چند درایو پخش است، در چیدمان نهایی "
+            "یک‌جا می‌شود؛ فقط دسته‌های بزرگ‌تر از هر درایو تقسیم می‌شوند. "
+            "بعد خودت پوشه‌ها را جابه‌جا می‌کنی و با «📍 مکان تازه را ثبت "
             "کن» مسیرهای تازه را معرفی می‌کنی؛ وضعیت تماشا و اطلاعاتِ "
             "عنوان‌ها حفظ می‌شود."))
         intro.setWordWrap(True)
@@ -659,6 +665,7 @@ class AdvisorDialog(QDialog):
         else:
             self._temp_note.hide()
 
+        self._assignment_section()
         self._drive_cards(report)
         self._from_to_section(report)
         self._order_section(report)
@@ -666,6 +673,54 @@ class AdvisorDialog(QDialog):
             self._deficit_section(report)
         self._register_section()
         self._r_vbox.addStretch(1)
+
+    def _assignment_section(self):
+        """The FIRST thing the result page shows: one explicit line per
+        category — where it sits now, and the ONE drive it must end up on
+        (or the honest "cannot be one place" verdict)."""
+        title = QLabel(T("📋 تکلیف هر دسته"))
+        title.setObjectName("AdvSectionTitle")
+        self._r_vbox.addWidget(title)
+        note = QLabel(T("هر دسته فقط روی یک درایو می‌نشیند؛ فقط دسته‌هایی "
+                        "که از هر درایو بزرگ‌ترند تقسیم می‌شوند."))
+        note.setObjectName("AdvMeta")
+        note.setWordWrap(True)
+        self._r_vbox.addWidget(note)
+        if not self._advices:
+            self._r_vbox.addWidget(QLabel(T("چیزی برای چیدن پیدا نشد.")))
+            return
+        cur: dict = {}
+        for r in self._rows_all:
+            if r.drive and r.size > 0:
+                cur.setdefault(r.category, set()).add(r.drive)
+        for a in self._advices:
+            srcs = "، ".join(adv.drive_label(k)
+                             for k in sorted(cur.get(a.category, ())))
+            if a.kind == "move":
+                line = T("دسته «{0}» {1} · {2} جابه‌جایی (الان روی {3})")
+                text = line.format(disp_cat(a.category), a.chip,
+                                   human_size(sum(int(v)
+                                                  for v in a.lands.values())),
+                                   srcs or "؟")
+            elif a.kind == "stay":
+                text = T("دسته «{0}» {1} · همه‌ی فایل‌هایش همین حالا "
+                         "یک‌جاست").format(disp_cat(a.category), a.chip)
+            elif a.kind == "split":
+                text = T("دسته «{0}» {1}").format(disp_cat(a.category),
+                                                    a.chip)
+            elif a.kind == "unplaced":
+                text = T("دسته «{0}» {1} ({2})").format(
+                    disp_cat(a.category), a.chip, human_size(a.deficit))
+            else:
+                first = a.reasons[0] if a.reasons else ""
+                text = T("دسته «{0}» {1}").format(disp_cat(a.category),
+                                                    first)
+            lbl = QLabel(text)
+            lbl.setWordWrap(True)
+            lbl.setObjectName("AdvReportLine")
+            if a.reasons:
+                lbl.setToolTip("\n".join(a.reasons))
+            self._r_vbox.addWidget(lbl)
 
     def _drive_cards(self, report):
         title = QLabel(T("🎯 درایوها پس از چیدمان"))
@@ -741,8 +796,8 @@ class AdvisorDialog(QDialog):
         title.setObjectName("AdvSectionTitle")
         self._r_vbox.addWidget(title)
         if not report.moves:
-            lbl = QLabel(T("چیزی جابه‌جا نمی‌شود — چیدمان نهایی با همین "
-                           "جای فعلی درست می‌شود ✓"))
+            lbl = QLabel(T("چیزی جابه‌جا نمی‌شود — هر دسته همین حالا یک‌جا "
+                           "روی درایو درستش است ✓"))
             lbl.setObjectName("AdvStatOk")
             self._r_vbox.addWidget(lbl)
             return
