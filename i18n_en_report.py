@@ -73,7 +73,9 @@ EN_REPORT = {
         "Once the plan is carried out, about {0} of this drive is freed.",
 
     # ---- the whole-library final layout (relayout) ----
-    "⇄ بین چند درایو تقسیم می‌شود": "⇄ Will be split across several drives",
+    "✓ روی {0} بماند": "✓ Keep it on {0}",
+    "⇄ یک‌جا جا نمی‌شود — روی {0} درایو":
+        "⇄ Cannot sit in one place — spans {0} drives",
     "⚠ بخشی از آن جا نمی‌شود": "⚠ Part of it has no place",
     "⚠ هیچ جایی برای این دسته نیست": "⚠ No place for this category at all",
     "مانع: درایوی برای کتابخانه غیرفعال شده است.":
@@ -98,25 +100,30 @@ EN_REPORT = {
         "No healthy drive had room — {0} was the only option left.",
     "جایگزین‌ناپذیر — روی درایوی سالم نشسته است.":
         "Irreplaceable — it sits on a healthy drive.",
-    "این مقصد کمترین جابه‌جایی داده را دارد.":
-        "This destination moves the least data.",
+    "بین درایوهای جا‌دار، {0} بهترین تطابق را با حجم، اهمیت و نوع این دسته داشت.":
+        "Among the drives with room, {0} matched this category's size, importance and kind best.",
     "حجمی که باید جابه‌جا شود: {0}.":
         "Data that has to move: {0}.",
     "درایوِ انتخاب دستی تو ({0}) پیدا نشد یا برای کتابخانه غیرفعال است — قانون‌های خودکار جای آن را گرفتند.":
         "Your manually picked drive ({0}) was not found or is switched off for the library — the automatic rules took over.",
     "انتخاب دستی تو: این دسته باید روی {0} باشد.":
         "Your manual choice: this category belongs on {0}.",
-    "همین‌جا درست است — نیازهای این دسته برآورده است.":
-        "Right where it is — this category's needs are met.",
-    "{0} از این دسته همین حالا روی {1} است — فقط {2} باید جابه‌جا شود.":
-        "{0} of this category is already on {1} — only {2} has to move.",
-    "روی هیچ درایوی کامل جا نمی‌شود — بین {0} درایو در سطح عنوان تقسیم شد؛ هیچ عنوانی دو تکه نمی‌شود.":
-        "It fits whole on no drive — it is split at title level across {0} drives; no title is ever cut in two.",
+    "جای این دسته {0} است — همه‌ی فایل‌هایش همین حالا یک‌جا همان‌جاست.":
+        "This category's place is {0} — all of its files are already together there.",
+    "همه‌ی فایل‌های این دسته باید روی {0} یک‌جا شوند.":
+        "All files of this category must sit together on {0}.",
+    "الان روی {0} پخش است — برای یک‌جا شدن، {1} باید جابه‌جا شود.":
+        "It is currently spread over {0} — {1} has to move for it to become one place.",
+    "این دسته از هر درایوی بزرگ‌تر است — کاملِ یک‌جا جا نمی‌شود؛ کمترین حالت: بین {0} درایو پخش می‌شود؛ هیچ عنوانی دو تکه نمی‌شود.":
+        ("This category is bigger than every drive — it cannot sit in one place; the minimum: it spans {0} drives; "
+         "no title is ever cut in two."),
+    "هیچ جابه‌جایی لازم نیست — تکه‌ها همین‌طور پخش می‌مانند؛ برای یک‌جا شدن به درایوی بزرگ‌تر نیاز است.":
+        ("Nothing has to move — the pieces stay spread as they are; making it one place needs a bigger drive."),
+    "عنوانی از این دسته برای چیدن پیدا نشد — چیزی برای جابه‌جا کردن نیست.":
+        "No titles of this category were found to place — there is nothing to move.",
     "{0} به {1} می‌آید.": "{0} arrives on {1}.",
     "روی {0} کامل جا نشد — بقیه در سطح عنوان تقسیم شد.":
         "It did not fit whole on {0} — the rest is split at title level.",
-    "پخشِ فعلی این دسته همان چیدمان درست است — هیچ عنوانی جابه‌جا نمی‌شود.":
-        "The current spread already IS the right layout — no title moves.",
     "{0} از عناوین این دسته روی هیچ درایو مجازی جا نمی‌شود ({1}).":
         "{0} of this category's titles fit on no eligible drive ({1}).",
     "مسیرِ «{0}» الان در دسترس نیست (درایو وصل نیست؟) — وصلش کن و دوباره «تحلیل» را بزن.":
@@ -126,11 +133,12 @@ EN_REPORT = {
          "it stays where it is and the rest of the layout is built around it. If you are sure, pick “No”."),
 
     # ---- the three-page dialog ----
-    "این پنجره فقط می‌خواند و پیشنهاد می‌دهد — هیچ فایلی جابه‌جا یا حذف نمی‌شود. تو به هر دسته می‌گویی چه می‌خواهی، «تحلیل» را می‌زنی و برنامه بهترین چیدمانِ نهایی همه‌ی دسته‌ها را روی پارتیشن‌ها نشان می‌دهد: هر دسته کجا باید باشد و برای رسیدن به آن چقدر فضا لازم است. بعد خودت پوشه‌ها را جابه‌جا می‌کنی و با «📍 مکان تازه را ثبت کن» مسیرهای تازه را معرفی می‌کنی؛ وضعیت تماشا و اطلاعاتِ عنوان‌ها حفظ می‌شود.":
-        ("This window only reads and suggests — no file is moved or deleted. You tell each category what it is, press “Analyze”, "
+    "این پنجره فقط می‌خواند و پیشنهاد می‌دهد — هیچ فایلی جابه‌جا یا حذف نمی‌شود. تو به هر دسته می‌گویی چه می‌خواهی، «تحلیل» را می‌زنی و برنامه بهترین چیدمانِ نهایی همه‌ی دسته‌ها را روی پارتیشن‌ها نشان می‌دهد: هر دسته کجا باید باشد و برای رسیدن به آن چقدر فضا لازم است. هر دسته‌ای که روی چند درایو پخش است، در چیدمان نهایی یک‌جا می‌شود؛ فقط دسته‌های بزرگ‌تر از هر درایو تقسیم می‌شوند. بعد خودت پوشه‌ها را جابه‌جا می‌کنی و با «📍 مکان تازه را ثبت کن» مسیرهای تازه را معرفی می‌کنی؛ وضعیت تماشا و اطلاعاتِ عنوان‌ها حفظ می‌شود.":
+        ("This window only reads and suggests — no file is moved or deleted. You tell each category what it is, press “Analyze", "
          "and the app shows the best FINAL arrangement of all categories across the partitions: where each one belongs and how much "
-         "space it takes to get there. You then move the folders yourself and register the new places with “📍 Register new location”; "
-         "watch state and title info survive that."),
+         "space it takes to get there. A category spread over several drives is gathered onto ONE drive in the final layout; only "
+         "categories bigger than every drive are split. You then move the folders yourself and register the new places with "
+         "“📍 Register new location”; watch state and title info survive that."),
     "⚙ درایوها": "⚙ Drives",
     "نوع هر دیسک (NVMe / SSD ساتا / HDD)، دیسک ویندوز، سلامت، رزرو و این‌که برای کتابخانه استفاده شود یا نه — با تشخیص خودکار و قابل اصلاح":
         ("Each disk's kind (NVMe / SATA SSD / HDD), the Windows disk, health, reserve and whether it may host the library — "
@@ -187,6 +195,16 @@ EN_REPORT = {
         "⚠ But carrying it out currently wants temporary space: about {0} — and no drive has that much free right now.",
     "🎯 درایوها پس از چیدمان": "🎯 The drives after the layout",
     "چیزی برای چیدن پیدا نشد.": "Nothing to lay out was found.",
+    # the per-category assignment list — the first section of the result
+    "📋 تکلیف هر دسته": "📋 What goes where",
+    "هر دسته فقط روی یک درایو می‌نشیند؛ فقط دسته‌هایی که از هر درایو بزرگ‌ترند تقسیم می‌شوند.":
+        "Every category sits on ONE drive; only categories bigger than every drive are split.",
+    "دسته «{0}» {1} · {2} جابه‌جایی (الان روی {3})":
+        "Category “{0}” — {1} · {2} to move (now on {3})",
+    "دسته «{0}» {1} · همه‌ی فایل‌هایش همین حالا یک‌جاست":
+        "Category “{0}” — {1} · all of its files are already in one place",
+    "دسته «{0}» {1}": "Category “{0}” {1}",
+    "دسته «{0}» {1} ({2})": "Category “{0}” {1} ({2})",
     "خالی الان: {0}": "Free now: {0}",
     "خالی بعد از خارج کردنِ دسته‌هایی که باید بروند: {0}":
         "Free after the categories that must leave are out: {0}",
@@ -199,8 +217,8 @@ EN_REPORT = {
     "دسته «{0}»{1}": "Category “{0}”{1}",
     " ({0} می‌آید)": " ({0} arrives)",
     "📦 از کجا به کجا": "📦 From where to where",
-    "چیزی جابه‌جا نمی‌شود — چیدمان نهایی با همین جای فعلی درست می‌شود ✓":
-        "Nothing moves — the final layout is already the current one ✓",
+    "چیزی جابه‌جا نمی‌شود — هر دسته همین حالا یک‌جا روی درایو درستش است ✓":
+        "Nothing moves — every category is already in one place on its right drive ✓",
     "دسته «{0}»: {1} ⟵ {2} · {3}":
         "Category “{0}”: {2} ⟵ {1} · {3}",
     "مبدأ: {0} — مقصد: {1} — حجم این انتقال: {2}":
