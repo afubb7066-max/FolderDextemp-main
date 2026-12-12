@@ -196,7 +196,7 @@ def test_advisor_register_moved_flow(qapp, tmp_path, monkeypatch):
         # ---- partial move: the old root still exists ----
         dlg.rescan_needed = False
         part = tmp_path / "part-place"
-        (part / "Movie B").mkdir(parents=True)
+        part.mkdir()        # only the DESTINATION folder — Movie B is renamed into it
         os.rename(str(moved / "Movie B"), str(part / "Movie B"))
         store.set_meta(moved / "Movie B", rating=3)
         items2 = [__import__("types").SimpleNamespace(path=moved / "Movie B",
