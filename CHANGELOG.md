@@ -5,7 +5,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **فارسی:** [CHANGELOG.fa.md](CHANGELOG.fa.md)
-**Official repository:** [mohammadjafari-dev/FolderDex](https://github.com/mohammadjafari-dev/FolderDex)
+**Official repository:** ohammadjafari-dev/FolderDex](https://github.com/mohammadjafari-dev/FolderDex)
 
 ## [Unreleased]
 
@@ -44,18 +44,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Consolidation first — a category scattered over several drives (games
-  split over D/E/F, courses over two drives, …) is gathered onto exactly
-  ONE drive in the final layout, chosen by the category's size, its
-  importance (the user's answers) and each drive's kind (NVMe / SATA SSD /
-  HDD): speed-hungry data lands on the SSD, easy-to-re-download archives
-  leave the fast drives free. The verdict is always an explicit assignment
-  ("this category belongs on drive X") — the result page now opens with a
-  "📋 What goes where" list, one line per category (now → destination →
-  bytes to move), and the advisor never blesses the current scatter as
-  "already fine". Only a category bigger than EVERY drive still spans
-  several drives — the fewest possible, stated honestly with a "cannot sit
-  in one place" chip
+- Real packing onto "the right drive" — the root fix for the "useless
+  analysis": a capacity bug in the multi-drive split (staying pieces never
+  left the drive's room budget) made the coherence pass cancel every
+  arrival and collapse the whole plan into "nothing has to move". Every
+  category now holds a CLAIM on every drive (speed-hungry data on the SSD,
+  bulk media on the HDD, no-preference data only for the least churn) and
+  when a drive is over-committed, the coherence pass EVICTS the weakest
+  claim — with a partial retreat (titles that fit nowhere keep their
+  current drive) and a lock on categories that were forced to stay, so
+  nothing ping-pongs and no byte ends up homeless. On a real machine this
+  consolidates the local AI models onto the fast drive I, moves anime and
+  animation to the HDD D, and honestly splits whatever genuinely cannot
+  fit one place. Placement runs two sweeps per tier (whole-fitting
+  categories placed before the multi-drive monsters), the split verdict
+  now names the exact shortfall ("to sit in one place, about X more room
+  is needed — the most free room on any eligible drive right now: Y"), the
+  AI-models and games presets answer "no" to the dependency question so a
+  destination is always suggested, and the "below the reserve" line is red
+  only when THIS layout pushes a drive under its reserve — drives already
+  below reserve get a neutral note instead of a warning
+- Consolidation first — a category scattered over several drives is
+  gathered onto exactly ONE drive in the final layout, chosen by the
+  category's size, its importance (the user's answers) and each drive's
+  kind (NVMe / SATA SSD / HDD). The result page opens with a
+  "📋 What goes where" list and the advisor never blesses the current
+  scatter as "already fine"
 
 ## [1.0.0] - 2026-11-18
 
