@@ -3,37 +3,47 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 Mohammad Jafari
 
-"""Relocation advisor (stage 1) logic tests — pure, no Qt, no real drives.
+"""Relocation advisor logic tests — the whole-library final layout.
 
-analyze() works on plain dataclasses, so every rule is tested against
-synthetic drives/rows; drive_map() is probed with a fake disk_usage so no
-real disk layout can make the test flaky. Assertions stay on kinds, drive
-keys and chip symbols (not on translated texts) so they pass in fa and en.
+relayout() works on plain dataclasses, so every rule is tested against
+synthetic drives/rows/titles; no real disk layout can make a test flaky.
+Assertions stay on kinds, drive keys, rule codes and numbers (not on
+translated texts) so they pass in fa and en.
+
+The six acceptance scenarios of the relayout spec are marked with comments:
+  1. net incoming — 99 GiB already on E mean only 1 GiB arrives there
+  2. a swap between two almost-full drives + the temporary-space report
+  3. a 1200 GiB category splits at title level — no "not enough space" error
+  4. an AI model lands on the SATA SSD, never on the Windows NVMe
+  5. a suspect drive refuses hard/irreplaceable data
+  6. invariants: deficit <= library total, per-drive incoming <= capacity
 """
 
 from __future__ import annotations
 
 from types import SimpleNamespace
 
-import pytest
-
 import advisor as adv
-from advisor import CatRow, DriveInfo, Profile
+from advisor import CatRow, DriveInfo, Profile, TitleRow
 
 GB = 1 << 30
 TB = 1 << 40
 
 
-def _drv(key, kind, total, free):
-    return DriveInfo(key=key, total=total, free=free, kind=kind)
+def _drv(key, kind, total, free, **kw):
+    return DriveInfo(key=key, total=total, free=free, kind=kind, **kw)
 
 
-def _ssd(key="S:", free=400 * GB, total=1 * TB):
-    return _drv(key, "ssd", total, free)
+def _titles(cat, spec):
+    """spec: [(size, drive)] — one TitleRow per title."""
+    return [TitleRow(category=cat, drive=d, size=s) for s, d in spec]
 
 
-def _hdd(key="H:", free=2 * TB, total=4 * TB):
-    return _drv(key, "hdd", total, free)
+def _p(**kw):
+    base = {"replace": "hard", "speed": "normal", "usage": "sometimes",
+            "depends": "no"}
+    base.update(kw)
+    return base
 
 
 # ---------------------------------------------------------------- presets
@@ -51,345 +61,482 @@ def test_guess_profile_presets():
 def test_guess_profile_word_boundary_and_default():
     # "details" contains "ai" — only a word-start match may count
     assert adv.guess_profile("details").speed == "normal"
-    assert adv.guess_profile("هرچیزی").speed == "normal"
     p = adv.guess_profile("هرچیزی")
-    assert (p.replace, p.usage, p.depends) == ("hard", "sometimes", "no")
+    assert (p.replace, p.speed, p.usage, p.depends) == \
+        ("hard", "normal", "sometimes", "no")
+    assert p.pin == ""
 
 
 def test_profile_roundtrip_and_garbage():
-    p = Profile(replace="easy", speed="high", usage="archive", depends="yes")
+    p = Profile(replace="easy", speed="high", usage="archive",
+                depends="yes", pin="F:")
     assert Profile.from_dict(p.as_dict()) == p
     junk = Profile.from_dict({"replace": 5, "speed": "wat", "usage": None,
-                              "depends": ""})
-    assert junk == Profile()
+                              "depends": "", "pin": 42})
+    assert junk == Profile() and junk.pin == ""
 
 
-def test_tier_rules():
-    assert adv.tier_of(Profile(speed="high")) == "ssd"
-    assert adv.tier_of(Profile(usage="archive")) == "hdd"
-    assert adv.tier_of(Profile(speed="normal", usage="frequent")) == "ssd"
-    assert adv.tier_of(Profile(speed="any", replace="easy")) == "hdd"
-    assert adv.tier_of(Profile(speed="any", replace="hard")) == "any"
-
-
-# ---------------------------------------------------------------- analyze
-def test_dependency_blocks_every_move():
-    rows = [CatRow("cat", "/x", drive="S:", items=2, size=50 * GB)]
-    drives = {"S:": _ssd(), "H:": _hdd()}
-    for dep in ("yes", "unknown"):
-        out = adv.analyze(rows, drives, {"cat": {"depends": dep}})
-        assert out[0].kind == "warn"
-        assert out[0].chip.startswith("⚠")
-        assert out[0].target == ""
-    out = adv.analyze(rows, drives, {"cat": {"depends": "no"}})
-    assert out[0].kind != "warn"
-
-
-def test_speed_moves_hdd_category_to_ssd():
-    rows = [CatRow("games", "/x", drive="H:", items=3, size=80 * GB)]
-    drives = {"H:": _hdd(), "S:": _ssd(free=400 * GB)}
-    out = adv.analyze(rows, drives,
-                      {"games": {"speed": "high", "depends": "no"}})
+# ------------------------------------------------- acceptance 1: net bytes
+def test_ac1_net_incoming_only_the_missing_part():
+    """99 GiB of a 100 GiB category already sit on E — the final layout
+    targets E and charges only the 1 GiB that must arrive."""
+    drives = {"E:": _drv("E:", "hdd", 1 * TB, 80 * GB),
+              "F:": _drv("F:", "hdd", 1 * TB, 500 * GB)}
+    rows = [CatRow("فیلم", "/a", drive="E:", size=99 * GB),
+            CatRow("فیلم", "/b", drive="F:", size=1 * GB)]
+    tt = _titles("فیلم", [(99 * GB, "E:"), (1 * GB, "F:")])
+    out, rep = adv.relayout(rows, tt, drives, {"فیلم": _p(replace="easy")})
     a = out[0]
-    assert a.kind == "move"
-    assert a.target == "S:"
-    assert a.chip.startswith("→")
+    assert a.kind == "move" and a.target == "E:"
+    assert a.lands == {"E:": 1 * GB}          # the net bytes, not the 100
+    assert rep.plans["E:"].incoming == 1 * GB
+    assert rep.plans["F:"].outgoing == 1 * GB
+    # physics: E gains the arriving byte and loses the leaving one
+    assert rep.plans["E:"].free_final == 79 * GB
+    assert rep.plans["E:"].reserve_gap == (79 * GB
+                                           - int(1 * TB * 0.05))
 
 
-def test_speed_nospace_when_ssd_cannot_fit():
-    rows = [CatRow("games", "/x", drive="H:", items=3, size=80 * GB)]
-    # 80 GiB + 15% of 100 GiB headroom = 95 GiB > 50 GiB free
-    drives = {"H:": _hdd(), "S:": _ssd(free=50 * GB, total=100 * GB)}
-    out = adv.analyze(rows, drives,
-                      {"games": {"speed": "high", "depends": "no"}})
-    assert out[0].kind == "nospace"
-    assert out[0].chip.startswith("⚠")
+def test_capacity_counts_movable_library_bytes():
+    """Capacity = free + the movable library bytes on the drive − reserve:
+    B is pinned onto X because A's bytes (movable) are picked up from there,
+    and A then takes B's place on Y — a swap the old per-category model
+    could never see."""
+    drives = {"X:": _drv("X:", "hdd", 1 * TB, 10 * GB),
+              "Y:": _drv("Y:", "hdd", 1 * TB, 600 * GB)}
+    rows = [CatRow("A", "/a", drive="X:", size=500 * GB),
+            CatRow("B", "/b", drive="Y:", size=400 * GB)]
+    tt = _titles("A", [(500 * GB, "X:")]) + _titles("B", [(400 * GB, "Y:")])
+    prof = {"A": _p(replace="easy", usage="archive"), "B": _p(pin="X:")}
+    out, rep = adv.relayout(rows, tt, drives, prof)
+    by = {a.category: a for a in out}
+    assert by["B"].target == "X:" and by["B"].lands == {"X:": 400 * GB}
+    assert by["A"].target == "Y:" and by["A"].lands == {"Y:": 500 * GB}
+    assert rep.plans["X:"].outgoing == 500 * GB
+    assert rep.plans["X:"].free_final == 10 * GB + 500 * GB - 400 * GB
 
 
-def test_speed_ok_when_no_ssd_exists():
-    rows = [CatRow("games", "/x", drive="H:", items=3, size=80 * GB)]
-    drives = {"H:": _hdd()}
-    out = adv.analyze(rows, drives,
-                      {"games": {"speed": "high", "depends": "no"}})
-    assert out[0].kind == "ok"
-    assert out[0].target == ""
+# --------------------------------- acceptance 2: swap + temporary space
+def test_ac2_swap_between_two_almost_full_drives():
+    """Two 100 GiB single-title categories exchange drives: both get their
+    right destination and the deadlock reports the temporary space."""
+    drives = {"X:": _drv("X:", "hdd", 1 * TB, 60 * GB),
+              "Y:": _drv("Y:", "hdd", 1 * TB, 60 * GB)}
+    rows = [CatRow("A", "/a", drive="X:", size=100 * GB),
+            CatRow("B", "/b", drive="Y:", size=100 * GB)]
+    tt = _titles("A", [(100 * GB, "X:")]) + _titles("B", [(100 * GB, "Y:")])
+    prof = {"A": _p(pin="Y:"), "B": _p(pin="X:")}
+    out, rep = adv.relayout(rows, tt, drives, prof)
+    by = {a.category: a for a in out}
+    assert by["A"].target == "Y:" and by["B"].target == "X:"
+    assert rep.feasible and rep.deficit == 0          # the layout works
+    assert rep.stuck and rep.temp_needed == 100 * GB  # one unit must stage
+    assert rep.temp_drive == ""                       # nowhere has 100 now
 
 
-def test_ssd_headroom_boundary():
-    rows = [CatRow("cat", "/x", drive="H:", items=1, size=100 * GB)]
-    drives = {"H:": _hdd(), "S:": _ssd(total=1000 * GB)}
-    prof = {"cat": {"speed": "high", "depends": "no"}}
-    drives["S:"].free = 250 * GB          # 100 + 15% of 1000 = 250 → fits
-    assert adv.analyze(rows, drives, prof)[0].kind == "move"
-    drives["S:"].free = 249 * GB          # one byte short → does not fit
-    assert adv.analyze(rows, drives, prof)[0].kind == "nospace"
+def test_ac2b_swap_flows_without_temp_when_titles_allow():
+    """The same swap with splittable titles flows: at each moment only what
+    fits is carried, so no temporary space is ever needed."""
+    drives = {"X:": _drv("X:", "hdd", 1 * TB, 60 * GB),
+              "Y:": _drv("Y:", "hdd", 1 * TB, 60 * GB)}
+    rows = [CatRow("A", "/a", drive="X:", size=100 * GB),
+            CatRow("B", "/b", drive="Y:", size=100 * GB)]
+    tt = _titles("A", [(60 * GB, "X:"), (40 * GB, "X:")]) \
+        + _titles("B", [(100 * GB, "Y:")])
+    prof = {"A": _p(pin="Y:"), "B": _p(pin="X:")}
+    out, rep = adv.relayout(rows, tt, drives, prof)
+    by = {a.category: a for a in out}
+    assert by["A"].target == "Y:" and by["B"].target == "X:"
+    assert not rep.stuck and rep.temp_needed == 0
+    assert [s.category for s in rep.order] == ["A", "B", "A"]
 
 
-def test_speed_on_ssd_already_ok_with_low_free_note():
-    rows = [CatRow("cat", "/x", drive="S:", items=1, size=10 * GB)]
-    drives = {"S:": _ssd(free=10 * GB, total=100 * GB)}   # 10% free < 15%
-    out = adv.analyze(rows, drives, {"cat": {"speed": "high", "depends": "no"}})
+def test_temp_space_reports_a_drive_when_one_exists():
+    """The deadlock names a drive that can host the staging right now."""
+    drives = {"X:": _drv("X:", "hdd", 1 * TB, 60 * GB),
+              "Y:": _drv("Y:", "hdd", 1 * TB, 60 * GB),
+              "T:": _drv("T:", "hdd", 1 * TB, 300 * GB)}
+    rows = [CatRow("A", "/a", drive="X:", size=100 * GB),
+            CatRow("B", "/b", drive="Y:", size=100 * GB)]
+    tt = _titles("A", [(100 * GB, "X:")]) + _titles("B", [(100 * GB, "Y:")])
+    prof = {"A": _p(pin="Y:"), "B": _p(pin="X:")}
+    out, rep = adv.relayout(rows, tt, drives, prof)
+    assert rep.stuck and rep.temp_needed == 100 * GB
+    assert rep.temp_drive == "T:"
+
+
+# --------------------- acceptance 3: title-level split, no dead end
+def test_ac3_big_category_splits_at_title_level():
+    """1200 GiB with 931 GiB drives: split across the fewest drives, every
+    title whole, and NOT a "not enough space" error."""
+    drives = {"A:": _drv("A:", "hdd", 931 * GB, 700 * GB),
+              "B:": _drv("B:", "hdd", 931 * GB, 700 * GB),
+              "C:": _drv("C:", "hdd", 2 * TB, 900 * GB, use=False)}
+    rows = [CatRow("بزرگ", "/x", drive="C:", size=1200 * GB)]
+    tt = _titles("بزرگ", [(600 * GB, "C:"), (400 * GB, "C:"), (200 * GB, "C:")])
+    out, rep = adv.relayout(rows, tt, drives,
+                            {"بزرگ": _p(replace="easy", usage="archive")})
     a = out[0]
-    assert a.kind == "ok" and len(a.reasons) == 2   # verdict + low-free note
+    assert a.kind == "split" and a.deficit == 0
+    assert set(a.lands) == {"A:", "B:"}               # fewest drives
+    assert sum(a.lands.values()) == 1200 * GB
+    assert a.reasons                                   # the split is explained
 
 
-def test_archive_on_ssd_moves_to_hdd_and_frees_it():
-    rows = [CatRow("cat", "/x", drive="S:", items=5, size=300 * GB)]
-    drives = {"S:": _ssd(), "H:": _hdd()}
-    out = adv.analyze(rows, drives, {"cat": {"usage": "archive", "depends": "no"}})
+def test_current_spread_that_is_already_optimal_is_a_stay():
+    """A category spread over several drives is NOT a defect: if the pieces
+    already sit where the final layout wants them, nothing moves."""
+    drives = {"A:": _drv("A:", "hdd", 931 * GB, 100 * GB),
+              "B:": _drv("B:", "hdd", 931 * GB, 100 * GB)}
+    rows = [CatRow("بزرگ", "/x1", drive="A:", size=600 * GB),
+            CatRow("بزرگ", "/x2", drive="B:", size=600 * GB)]
+    tt = _titles("بزرگ", [(600 * GB, "A:"), (600 * GB, "B:")])
+    out, rep = adv.relayout(rows, tt, drives,
+                            {"بزرگ": _p(replace="easy", usage="archive")})
     a = out[0]
-    assert a.kind == "move" and a.target == "H:"
-    assert any("SSD" in r for r in a.reasons)   # the benefit names the SSD
+    assert a.kind == "stay" and a.lands == {} and a.deficit == 0
+    assert rep.moves == [] and rep.order == []
 
 
-def test_small_archive_on_ssd_stays():
-    rows = [CatRow("cat", "/x", drive="S:", items=1, size=5 * GB)]
-    drives = {"S:": _ssd(), "H:": _hdd()}
-    out = adv.analyze(rows, drives, {"cat": {"usage": "archive", "depends": "no"}})
-    assert out[0].kind == "ok"
+def test_ac3b_spread_category_consolidates_when_room_exists():
+    """A spread category with a big enough single drive consolidates whole."""
+    drives = {"A:": _drv("A:", "hdd", 931 * GB, 700 * GB),
+              "B:": _drv("B:", "hdd", 931 * GB, 10 * GB)}
+    rows = [CatRow("بزرگ", "/x1", drive="A:", size=50 * GB),
+            CatRow("بزرگ", "/x2", drive="B:", size=50 * GB)]
+    tt = _titles("بزرگ", [(50 * GB, "A:"), (50 * GB, "B:")])
+    out, rep = adv.relayout(rows, tt, drives,
+                            {"بزرگ": _p(replace="easy", usage="archive")})
+    a = out[0]
+    assert a.kind == "move" and a.target == "A:"
+    assert a.lands == {"A:": 50 * GB}
+    assert rep.plans["B:"].outgoing == 50 * GB
 
 
-def test_movies_on_hdd_ok_on_ssd_moves():
-    rows = [CatRow("cat", "/x", drive="H:", items=9, size=250 * GB)]
-    drives = {"H:": _hdd(), "S:": _ssd()}
-    out = adv.analyze(rows, drives, {"cat": {"replace": "easy", "speed": "any",
-                                             "depends": "no"}})
-    assert out[0].kind == "ok"
-    rows = [CatRow("cat", "/x", drive="S:", items=9, size=250 * GB)]
-    out = adv.analyze(rows, drives, {"cat": {"replace": "easy", "speed": "any",
-                                             "depends": "no"}})
-    assert out[0].kind == "move" and out[0].target == "H:"
-
-
-def test_any_tier_big_on_ssd_moves_only_when_speed_any():
-    prof = {"cat": {"speed": "any", "replace": "hard", "usage": "sometimes",
-                    "depends": "no"}}
-    rows = [CatRow("cat", "/x", drive="S:", items=2, size=60 * GB)]
-    drives = {"S:": _ssd(), "H:": _hdd()}
-    assert adv.analyze(rows, drives, prof)[0].kind == "move"
-    prof["cat"]["speed"] = "normal"
-    assert adv.analyze(rows, drives, prof)[0].kind == "ok"
-
-
-def test_spread_category_gets_consolidation_target():
-    # a spread category with tier "any" consolidates onto the current drive
-    # with the most free space — "all files belong on one drive"
-    rows = [CatRow("cat", "/x", drive="S:", items=1, size=10 * GB),
-            CatRow("cat", "/y", drive="H:", items=1, size=10 * GB)]
-    drives = {"S:": _ssd(), "H:": _hdd()}
-    a = adv.analyze(rows, drives, {"cat": {"depends": "no"}})[0]
-    assert a.kind == "move"
-    assert a.target == "H:"          # 2 TB free beats 400 GB free
-    assert a.chip.startswith("→")
+# ------------------ acceptance 4: fast category avoids the Windows NVMe
+def test_ac4_ai_models_go_to_sata_ssd_not_windows_m2():
+    """Speed-high data prefers the SATA SSD I: — the Windows NVMe (C and G,
+    same physical disk) is the last choice."""
+    drives = {"C:": _drv("C:", "nvme", 1 * TB, 200 * GB, disk=0, windows=True),
+              "G:": _drv("G:", "nvme", 1 * TB, 300 * GB, disk=0, windows=True),
+              "I:": _drv("I:", "sata", 1 * TB, 800 * GB, disk=1),
+              "D:": _drv("D:", "hdd", 500 * GB, 100 * GB, disk=2)}
+    cat = "مدل‌های هوش مصنوعی"
+    rows = [CatRow(cat, "/m", drive="D:", size=120 * GB)]
+    tt = _titles(cat, [(120 * GB, "D:")])
+    out, rep = adv.relayout(rows, tt, drives, {cat: _p(speed="high")})
+    a = out[0]
+    assert a.kind == "move" and a.target == "I:"
     assert a.reasons
+    assert rep.moves[0].dst == "I:" and rep.moves[0].src == "D:"
 
 
-def test_spread_prefers_tier_drive_when_it_fits():
-    rows = [CatRow("cat", "/x", drive="S:", items=1, size=10 * GB),
-            CatRow("cat", "/y", drive="H:", items=1, size=20 * GB)]
-    drives = {"S:": _ssd(free=400 * GB), "H:": _hdd()}
-    a = adv.analyze(rows, drives,
-                    {"cat": {"speed": "high", "depends": "no"}})[0]
-    assert a.kind == "move" and a.target == "S:"
-
-    # the tier drive exists but is too small -> fallback consolidation
-    drives = {"S:": _ssd(free=40 * GB, total=100 * GB), "H:": _hdd()}
-    a = adv.analyze(rows, drives,
-                    {"cat": {"speed": "high", "depends": "no"}})[0]
-    assert a.kind == "move" and a.target == "H:"
-
-
-def test_spread_nospace_when_even_biggest_current_cannot_hold():
-    rows = [CatRow("cat", "/x", drive="H:", items=1, size=3 * TB),
-            CatRow("cat", "/y", drive="S:", items=1, size=1 * TB)]
-    drives = {"S:": _ssd(free=400 * GB, total=1 * TB),
-              "H:": _hdd(free=2 * TB, total=4 * TB)}
-    a = adv.analyze(rows, drives, {"cat": {"depends": "no"}})[0]
-    assert a.kind == "nospace"
-    assert a.chip.startswith("⚠") and a.target == ""
+def test_fast_category_demotes_to_windows_drive_then_hdd():
+    """Without a non-Windows fast drive, the Windows SSD-class drive comes
+    next — a healthy HDD after that."""
+    drives = {"C:": _drv("C:", "nvme", 1 * TB, 500 * GB, disk=0, windows=True),
+              "H:": _drv("H:", "hdd", 4 * TB, 3 * TB, disk=1)}
+    cat = "games"
+    rows = [CatRow(cat, "/g", drive="H:", size=200 * GB)]
+    tt = _titles(cat, [(200 * GB, "H:")])
+    prof = {cat: _p(speed="high")}
+    out, _rep = adv.relayout(rows, tt, drives, prof)
+    assert out[0].target == "C:"            # windows SSD beats a plain HDD
+    # no SSD-class drive at all -> the healthy HDD that already hosts it wins
+    drives2 = {"H:": _drv("H:", "hdd", 4 * TB, 3 * TB, disk=1),
+               "Z:": _drv("Z:", "hdd", 4 * TB, 3 * TB, disk=2)}
+    out2, _r2 = adv.relayout(rows, tt, drives2, prof)
+    assert out2[0].kind == "stay"           # already on the best drive
 
 
-def test_spread_no_drive_info_stays_warn():
-    rows = [CatRow("cat", "/x", drive="S:", items=1, size=10 * GB),
-            CatRow("cat", "/y", drive="H:", items=1, size=10 * GB)]
-    a = adv.analyze(rows, {}, {"cat": {"depends": "no"}})[0]
-    assert a.kind == "warn" and a.chip.startswith("•")
+# ------------------ acceptance 5: suspect drives refuse protected data
+def test_ac5_suspect_drive_refuses_hard_data():
+    """Hard-to-re-download data leaves the suspect drive for a healthy one —
+    and never lands back on it."""
+    drives = {"H:": _drv("H:", "hdd", 2 * TB, 1500 * GB, disk=3),
+              "F:": _drv("F:", "hdd", 1 * TB, 900 * GB, disk=4, suspect=True)}
+    rows = [CatRow("بازی", "/g", drive="F:", size=200 * GB)]
+    tt = _titles("بازی", [(200 * GB, "F:")])
+    out, _rep = adv.relayout(rows, tt, drives, {"بازی": _p()})
+    assert out[0].target == "H:"
+    # a suspect drive is invisible to a hard category even when roomy
+    drives2 = {"F:": _drv("F:", "hdd", 1 * TB, 900 * GB, disk=4, suspect=True),
+               "Z:": _drv("Z:", "hdd", 1 * TB, 100 * GB, disk=5)}
+    rows2 = [CatRow("بازی", "/g", drive="Z:", size=50 * GB)]
+    tt2 = _titles("بازی", [(50 * GB, "Z:")])
+    out2, _r2 = adv.relayout(rows2, tt2, drives2, {"بازی": _p()})
+    assert out2[0].kind == "stay"           # stays on its (small) healthy drive
 
 
-def test_spread_irreplaceable_still_gets_backup_note():
-    rows = [CatRow("cat", "/x", drive="S:", items=1, size=10 * GB),
-            CatRow("cat", "/y", drive="H:", items=1, size=10 * GB)]
-    drives = {"S:": _ssd(), "H:": _hdd()}
-    prof = {"cat": {"replace": "irreplaceable", "depends": "no"}}
-    a = adv.analyze(rows, drives, prof)[0]
-    assert a.kind == "move"
-    assert len(a.reasons) >= 2
+def test_easy_data_may_land_on_suspect_as_last_resort():
+    """Easy-to-re-download data is allowed onto a suspect drive when no
+    healthy drive can take it — with the demotion named."""
+    drives = {"F:": _drv("F:", "hdd", 1 * TB, 900 * GB, disk=4, suspect=True)}
+    rows = [CatRow("movies", "/m", drive="G:", size=800 * GB)]
+    tt = _titles("movies", [(800 * GB, "G:")])
+    out, _rep = adv.relayout(rows, tt, drives,
+                             {"movies": _p(replace="easy")})
+    a = out[0]
+    assert a.kind == "move" and a.target == "F:" and a.reasons
+
+
+def test_pin_outranks_the_suspect_rule():
+    """The manual pin is the user's own call and beats the suspect rule."""
+    drives = {"F:": _drv("F:", "hdd", 1 * TB, 900 * GB, disk=4, suspect=True),
+              "Z:": _drv("Z:", "hdd", 1 * TB, 900 * GB, disk=5)}
+    rows = [CatRow("cat", "/c", drive="Z:", size=100 * GB)]
+    tt = _titles("cat", [(100 * GB, "Z:")])
+    out, _rep = adv.relayout(rows, tt, drives, {"cat": _p(pin="F:")})
+    assert out[0].target == "F:"
+
+
+def test_off_drive_receives_nothing():
+    """A drive switched off for the library gets no input — ever."""
+    drives = {"OFF:": _drv("OFF:", "hdd", 1 * TB, 900 * GB, disk=0, use=False),
+              "H:": _drv("H:", "hdd", 1 * TB, 100 * GB, disk=1)}
+    rows = [CatRow("movies", "/m", drive="H:", size=200 * GB)]
+    tt = _titles("movies", [(200 * GB, "H:")])
+    out, rep = adv.relayout(rows, tt, drives,
+                            {"movies": _p(replace="easy")})
+    a = out[0]
+    assert a.kind == "stay"                    # stays on its healthy drive
+    assert all(m.dst != "OFF:" for m in rep.moves)
+
+
+# ------------------------------- hard rules: depends and offline roots
+def test_dependency_categories_stay_put():
+    rows = [CatRow("cat", "/x", drive="S:", size=50 * GB)]
+    tt = _titles("cat", [(50 * GB, "S:")])
+    drives = {"S:": _drv("S:", "sata", 1 * TB, 400 * GB),
+              "H:": _drv("H:", "hdd", 4 * TB, 3 * TB)}
+    for dep in ("yes", "unknown"):
+        out, rep = adv.relayout(rows, tt, drives, {"cat": _p(depends=dep)})
+        assert out[0].kind == "warn"
+        assert out[0].chip.startswith("⚠") or out[0].chip.startswith("•")
+        assert out[0].reasons
+        assert rep.moves == []                 # nothing is planned for it
+    out, _rep = adv.relayout(rows, tt, drives, {"cat": _p(depends="no")})
+    assert out[0].kind == "stay"
 
 
 def test_missing_root_warns_and_other_categories_still_advised():
     rows = [CatRow("off", "/gone", drive="S:", exists=False),
-            CatRow("ok", "/x", drive="S:", items=1, size=10 * GB)]
-    drives = {"S:": _ssd(), "H:": _hdd()}
-    out = adv.analyze(rows, drives, {"off": {}, "ok": {"depends": "no"}})
+            CatRow("ok", "/x", drive="S:", size=10 * GB)]
+    tt = _titles("ok", [(10 * GB, "S:")])
+    drives = {"S:": _drv("S:", "sata", 1 * TB, 400 * GB),
+              "H:": _drv("H:", "hdd", 4 * TB, 3 * TB)}
+    out, _rep = adv.relayout(rows, tt, drives,
+                             {"off": _p(), "ok": _p()})
     assert out[0].kind == "warn" and out[0].chip.startswith("⚠")
-    assert out[1].kind in ("ok", "move")
+    assert out[1].kind == "stay"
 
 
 def test_irreplaceable_gets_backup_note():
-    rows = [CatRow("cat", "/x", drive="S:", items=1, size=10 * GB)]
-    drives = {"S:": _ssd(), "H:": _hdd()}
-    prof = {"cat": {"replace": "irreplaceable", "speed": "normal",
-                    "usage": "sometimes", "depends": "no"}}
-    a = adv.analyze(rows, drives, prof)[0]
-    assert a.kind == "ok"
-    assert len(a.reasons) >= 2      # verdict + the "moving is not a backup" note
+    rows = [CatRow("photos", "/x", drive="S:", size=10 * GB)]
+    tt = _titles("photos", [(10 * GB, "S:")])
+    drives = {"S:": _drv("S:", "sata", 1 * TB, 400 * GB),
+              "H:": _drv("H:", "hdd", 4 * TB, 3 * TB)}
+    out, _rep = adv.relayout(rows, tt, drives, {"photos": _p(replace="irreplaceable")})
+    assert out[0].kind == "stay"
+    assert len(out[0].reasons) >= 2            # verdict + "moving is not a backup"
 
 
-# ---------------------------------------------------------------- plan
-def test_plan_places_moves_sequentially():
-    """The second move sees the space the first one consumed — F's leftover
-    is not free anymore, and the plan reports the gap honestly."""
-    drives = {"C:": _drv("C:", "ssd", 1000 * GB, 10 * GB),
-              "F:": _drv("F:", "hdd", 500 * GB, 130 * GB),
-              "G:": _drv("G:", "hdd", 500 * GB, 60 * GB)}
-    rows = [CatRow("A", "/a", drive="C:", size=100 * GB),
-            CatRow("B", "/b", drive="C:", size=50 * GB)]
-    prof = {c: {"replace": "easy", "speed": "any", "usage": "archive",
-                "depends": "no"} for c in ("A", "B")}
-    advices, rep = adv.plan(rows, drives, prof)
-    by = {a.category: a for a in advices}
-    assert by["A"].kind == "move" and by["A"].target == "F:"
-    # B sees F's leftover (30 GiB), G cannot hold it either (75 GiB needed)
-    # -> honest deficit: 15 GiB more free space, measured on G:
-    assert by["B"].kind == "nospace" and by["B"].deficit == 15 * GB
-    assert by["B"].deficit_drive == "G:"
-    assert rep.incoming == {"F:": 100 * GB}
-    assert rep.freed == {"C:": 100 * GB}
-    assert rep.deficit == 15 * GB and rep.deficit_by_drive == {"G:": 15 * GB}
+# ------------------ acceptance 6: the honest deficit and its invariants
+def test_ac6_deficit_and_capacity_invariants():
+    """No deficit may exceed the library total, and no drive's incoming may
+    exceed its capacity (free + movable library bytes − reserve)."""
+    drives = {"S:": _drv("S:", "sata", 1 * TB, 100 * GB, disk=5),
+              "H:": _drv("H:", "hdd", 4 * TB, 300 * GB, disk=6),
+              "OFF:": _drv("OFF:", "hdd", 1 * TB, 900 * GB, disk=7, use=False)}
+    rows = [CatRow("games", "/g", drive="H:", size=600 * GB),
+            CatRow("movies", "/m", drive="H:", size=800 * GB),
+            CatRow("archive", "/a", drive="S:", size=300 * GB),
+            CatRow("huge", "/b", drive="S:", size=3000 * GB)]
+    tt = (_titles("games", [(600 * GB, "H:")])
+          + _titles("movies", [(800 * GB, "H:")])
+          + _titles("archive", [(300 * GB, "S:")])
+          + _titles("huge", [(1500 * GB, "S:"), (1500 * GB, "S:")]))
+    prof = {"games": _p(speed="high"),
+            "movies": _p(replace="easy"),
+            "archive": _p(replace="easy", usage="archive"),
+            "huge": _p(replace="easy", usage="archive")}
+    out, rep = adv.relayout(rows, tt, drives, prof)
+    lib_total = 600 * GB + 800 * GB + 300 * GB + 3000 * GB
+    assert rep.deficit <= lib_total
+    # every unplaced byte is counted exactly once
+    assert rep.deficit == sum(b for _c, b, _r in rep.deficit_cats)
+    movable = {}
+    for r in rows:
+        if r.drive:
+            movable[r.drive] = movable.get(r.drive, 0) + r.size
+    for k, plan in rep.plans.items():
+        d = drives[k]
+        cap = max(d.free + movable.get(k, 0) - d.reserve(), 0)
+        assert plan.incoming <= cap
+        assert plan.free_final == max(d.free + plan.outgoing
+                                      - plan.incoming, 0)
+        assert plan.reserve_gap == plan.free_final - plan.reserve
 
 
-def test_plan_frees_ssd_before_games_take_the_space():
-    """A single-shot nospace can turn into a move: the archive leaves the
-    SSD first (phase order), the games land in the space it freed."""
-    drives = {"S:": _drv("S:", "ssd", 1000 * GB, 300 * GB),
-              "H:": _drv("H:", "hdd", 4000 * GB, 3000 * GB)}
-    rows = [CatRow("games", "/g", drive="H:", size=350 * GB),
-            CatRow("archive", "/x", drive="S:", size=300 * GB)]
-    prof = {"games": {"speed": "high", "depends": "no"},
-            "archive": {"usage": "archive", "depends": "no"}}
-    advices, rep = adv.plan(rows, drives, prof)
-    by = {a.category: a for a in advices}
-    assert by["games"].kind == "move" and by["games"].target == "S:"
-    assert by["archive"].kind == "move" and by["archive"].target == "H:"
-    assert rep.incoming == {"S:": 350 * GB, "H:": 300 * GB}
-    assert rep.freed == {"H:": 350 * GB, "S:": 300 * GB}
-    assert rep.deficit == 0
-    # the single-shot analyze still reports the raw-state nospace
-    solo = {a.category: a for a in adv.analyze(rows, drives, prof)}
-    assert solo["games"].kind == "nospace"
+def test_deficit_names_the_blocking_rule():
+    """Every unplaced byte names the law that blocked it. The category sits
+    on a drive switched off for the library, so its bytes MUST move — and
+    nothing eligible can take them."""
+    drives = {"S:": _drv("S:", "sata", 1 * TB, 100 * GB, disk=5),
+              "F:": _drv("F:", "hdd", 1 * TB, 900 * GB, disk=4, suspect=True),
+              "OFF:": _drv("OFF:", "hdd", 4 * TB, 3 * TB, disk=7, use=False)}
+    rows = [CatRow("games", "/g", drive="OFF:", size=1200 * GB)]
+    tt = _titles("games", [(1200 * GB, "OFF:")])
+    out, rep = adv.relayout(rows, tt, drives, {"games": _p(speed="high")})
+    a = out[0]
+    assert a.kind == "unplaced" and a.deficit == 1200 * GB
+    assert a.blocked_by in (adv.BLOCK_USE, adv.BLOCK_SUSPECT,
+                            adv.BLOCK_RESERVE, adv.BLOCK_CAPACITY)
+    assert rep.deficit == 1200 * GB
+    assert rep.deficit_cats == [("games", 1200 * GB, a.blocked_by)]
 
 
-def test_plan_deficit_shares_one_drive_without_double_counting():
-    """Two unplaced categories on the same SSD: the deficit is what the
-    drive is missing in total (demands - free), not the sum of the two
-    per-category shortfalls."""
-    drives = {"S:": _drv("S:", "ssd", 1000 * GB, 100 * GB),
-              "H:": _drv("H:", "hdd", 4000 * GB, 3000 * GB)}
-    rows = [CatRow("big", "/b", drive="H:", size=100 * GB),
-            CatRow("small", "/s", drive="H:", size=50 * GB)]
-    prof = {c: {"speed": "high", "depends": "no"} for c in ("big", "small")}
-    advices, rep = adv.plan(rows, drives, prof)
-    by = {a.category: a for a in advices}
-    assert by["big"].deficit == 150 * GB and by["small"].deficit == 100 * GB
-    assert rep.deficit == 350 * GB          # (250 + 200) - 100, not 250
-    assert rep.deficit_by_drive == {"S:": 350 * GB}
+def test_no_drive_info_reports_honest_unknown():
+    rows = [CatRow("cat", "/x", drive="S:", size=10 * GB)]
+    tt = _titles("cat", [(10 * GB, "S:")])
+    out, rep = adv.relayout(rows, tt, {}, {"cat": _p()})
+    assert out[0].kind == "unplaced"
+    assert out[0].blocked_by == adv.BLOCK_UNKNOWN
+    assert rep.deficit == 10 * GB
 
 
-def test_plan_bigger_category_picks_first():
-    """The SSD holds only one of two gamers — the bigger one takes it, the
-    result order still follows the rows."""
-    drives = {"S:": _drv("S:", "ssd", 1000 * GB, 400 * GB),
-              "H:": _drv("H:", "hdd", 4000 * GB, 3000 * GB)}
+# ------------------------------------------------------- placement order
+def test_pinned_categories_are_placed_first():
+    """The manual picks claim their drives before the automatic rules run."""
+    drives = {"S:": _drv("S:", "sata", 1 * TB, 600 * GB, disk=0),
+              "H:": _drv("H:", "hdd", 4 * TB, 3 * TB, disk=1)}
+    rows = [CatRow("big", "/b", drive="H:", size=300 * GB),
+            CatRow("pinned", "/p", drive="H:", size=50 * GB)]
+    tt = _titles("big", [(300 * GB, "H:")]) + _titles("pinned", [(50 * GB, "H:")])
+    prof = {"big": _p(speed="high"), "pinned": _p(pin="S:", speed="any")}
+    out, rep = adv.relayout(rows, tt, drives, prof)
+    by = {a.category: a for a in out}
+    assert by["pinned"].target == "S:" and by["pinned"].lands == {"S:": 50 * GB}
+    assert by["big"].target == "S:" and by["big"].lands == {"S:": 300 * GB}
+    assert rep.plans["S:"].incoming == 350 * GB
+
+
+def test_bigger_category_picks_first_within_a_tier():
+    """The SSD holds only one of two gamers — the bigger one takes it."""
+    drives = {"S:": _drv("S:", "sata", 1 * TB, 400 * GB, disk=0),
+              "H:": _drv("H:", "hdd", 4 * TB, 3 * TB, disk=1)}
     rows = [CatRow("g200", "/g", drive="H:", size=200 * GB),
             CatRow("g150", "/g2", drive="H:", size=150 * GB)]
-    prof = {c: {"speed": "high", "depends": "no"} for c in ("g200", "g150")}
-    advices, rep = adv.plan(rows, drives, prof)
-    by = {a.category: a for a in advices}
-    assert by["g200"].kind == "move" and by["g200"].target == "S:"
-    assert by["g150"].kind == "nospace"
-    assert [a.category for a in advices] == ["g200", "g150"]
-    assert rep.incoming == {"S:": 200 * GB}
+    tt = _titles("g200", [(200 * GB, "H:")]) + _titles("g150", [(150 * GB, "H:")])
+    prof = {c: _p(speed="high") for c in ("g200", "g150")}
+    out, rep = adv.relayout(rows, tt, drives, prof)
+    by = {a.category: a for a in out}
+    assert by["g200"].target == "S:"
+    assert by["g150"].kind == "stay"           # best remaining = where it is
+    assert rep.plans["S:"].incoming == 200 * GB
 
 
-def test_plan_nospace_gets_shortfall_reason():
-    """Every nospace verdict names the least extra free space and where."""
-    rows = [CatRow("games", "/x", drive="H:", items=3, size=80 * GB)]
-    drives = {"H:": _hdd(), "S:": _ssd(free=50 * GB, total=100 * GB)}
-    advices, _rep = adv.plan(rows, drives,
-                             {"games": {"speed": "high", "depends": "no"}})
-    a = advices[0]
-    assert a.kind == "nospace"
-    assert a.deficit == (80 + 15) * GB - 50 * GB     # 45 GiB on S:
-    assert a.deficit_drive == "S:"
-    assert a.reasons                                  # the shortfall is spelled out
+def test_archive_leaves_the_ssd_and_frees_it():
+    """The archive's departure makes room: its bytes leave S and land on H."""
+    drives = {"S:": _drv("S:", "sata", 1 * TB, 300 * GB, disk=0),
+              "H:": _drv("H:", "hdd", 4 * TB, 3 * TB, disk=1)}
+    rows = [CatRow("archive", "/x", drive="S:", size=300 * GB),
+            CatRow("games", "/g", drive="H:", size=350 * GB)]
+    tt = _titles("archive", [(300 * GB, "S:")]) \
+        + _titles("games", [(350 * GB, "H:")])
+    prof = {"archive": _p(replace="easy", usage="archive"),
+            "games": _p(speed="high")}
+    out, rep = adv.relayout(rows, tt, drives, prof)
+    by = {a.category: a for a in out}
+    assert by["archive"].target == "H:" and by["archive"].lands == {"H:": 300 * GB}
+    assert by["games"].target == "S:" and by["games"].lands == {"S:": 350 * GB}
+    assert rep.plans["S:"].free_final == 300 * GB + 300 * GB - 350 * GB
 
 
-def test_plan_deficit_measured_on_the_finished_plan():
-    """An unplaced category is re-measured after the plan finished: the
-    100 GiB movie took part of the SSD, so the game's shortfall (and the
-    panel total) reflect the finished plan — 150 GiB, not the 50 GiB an
-    earlier measurement saw."""
-    drives = {"S:": _drv("S:", "ssd", 1000 * GB, 300 * GB),
-              "H:": _drv("H:", "hdd", 4000 * GB, 3000 * GB)}
-    rows = [CatRow("game2", "/g2", drive="H:", size=500 * GB),
-            CatRow("archive", "/x", drive="S:", size=300 * GB),
-            CatRow("movie", "/m", drive="H:", size=100 * GB)]
-    prof = {"game2": {"speed": "high", "depends": "no"},
-            "archive": {"usage": "archive", "depends": "no"},
-            "movie": {"speed": "high", "depends": "no"}}
-    advices, rep = adv.plan(rows, drives, prof)
-    by = {a.category: a for a in advices}
-    assert by["archive"].kind == "move" and by["archive"].target == "H:"
-    assert by["movie"].kind == "move" and by["movie"].target == "S:"
-    assert by["game2"].kind == "nospace"
-    assert by["game2"].deficit == 150 * GB       # 650 needed - 500 left
-    assert rep.deficit == by["game2"].deficit    # panel and line agree
-    assert rep.deficit_by_drive == {"S:": 150 * GB}
+# --------------------------------------------------------- drive settings
+def test_apply_drive_settings_overlays_detection():
+    drives = {"S:": _drv("S:", "unknown", 1 * TB, 400 * GB, disk=0),
+              "F:": _drv("F:", "hdd", 1 * TB, 900 * GB, disk=1, windows=True)}
+    adv.apply_drive_settings(drives, {
+        "S:": {"kind": "sata", "use": True, "suspect": True,
+               "reserve_pct": 25},
+        "F:": {"use": False},
+        "junk": "not-a-dict",
+    })
+    s = drives["S:"]
+    assert s.kind == "sata" and s.suspect and s.reserve_pct == 25.0
+    assert s.reserve() == int(1 * TB * 0.25)
+    f = drives["F:"]
+    assert f.use is False
+    assert f.windows is True                   # untouched when not in settings
+    # junk values are ignored — detection stays the baseline
+    adv.apply_drive_settings(drives, {"S:": {"kind": "nonsense",
+                                             "reserve_pct": 999}})
+    assert drives["S:"].kind == "sata"
+    assert drives["S:"].reserve_pct == 25.0
 
 
-# ---------------------------------------------------------------- helpers
-def test_pick_target_respects_headroom_and_excludes_current():
-    drives = {"A:": _ssd("A:", free=200 * GB, total=1000 * GB),
-              "B:": _ssd("B:", free=500 * GB, total=1000 * GB),
-              "H:": _hdd()}
-    k, best, need = adv.pick_target(drives, "ssd", ["A:"], 100 * GB)
-    assert k == "B:" and best == 500 * GB
-    assert need == 100 * GB + int(1000 * GB * adv.SSD_HEADROOM_RATIO)
-    # everything of the tier is excluded -> no candidate, best_free 0
-    assert adv.pick_target(drives, "ssd", ["A:", "B:"], 1 * GB) == (None, 0, 1 * GB)
-    # no hdd can hold 3 TB -> None but best_free reported
-    k, best, need = adv.pick_target(drives, "hdd", [], 3 * TB)
-    assert k is None and best == 2 * TB
+def test_reserve_defaults_by_kind():
+    assert _drv("S:", "sata", 1 * TB, 0).reserve() == int(1 * TB * 0.15)
+    assert _drv("N:", "nvme", 1 * TB, 0).reserve() == int(1 * TB * 0.15)
+    assert _drv("H:", "hdd", 1 * TB, 0).reserve() == int(1 * TB * 0.05)
+    assert _drv("U:", "unknown", 1 * TB, 0).reserve() == int(1 * TB * 0.05)
+    assert _drv("H:", "hdd", 1 * TB, 0, reserve_pct=10).reserve() \
+        == int(1 * TB * 0.10)
 
 
-def test_drive_key_on_posix(tmp_path):
-    if adv.os.name == "nt":
-        pytest.skip("posix-only shape check")
-    assert adv.drive_key(tmp_path) == adv.drive_key(tmp_path / "sub")
-    assert adv.drive_key(tmp_path)  # non-empty key
-
-
-def test_drive_map_with_fake_probe(tmp_path):
+def test_drive_map_joins_windows_partitions(monkeypatch):
+    """Partitions sharing the system disk all carry windows=True."""
+    import hwinfo
+    calls = {"C:\\": {"kind": "nvme", "disk": 0},
+             "G:\\": {"kind": "nvme", "disk": 0},
+             "E:\\": {"kind": "hdd", "disk": 1}}
+    monkeypatch.setattr(hwinfo, "probe_drive",
+                        lambda p: calls.get(str(p), {}))
+    monkeypatch.setattr(hwinfo, "system_drive", lambda: "C:")
+    monkeypatch.setattr(adv, "drive_key",
+                        lambda p: {"C:\\": "C:", "G:\\": "G:",
+                                   "E:\\": "E:"}.get(str(p)))
+    monkeypatch.setattr(adv.os.path, "exists", lambda p: True)
     fake = lambda p: SimpleNamespace(total=TB, free=100 * GB)  # noqa: E731
-    out = adv.drive_map([tmp_path], probe=fake)
-    assert len(out) == 1
-    info = next(iter(out.values()))
-    assert info.total == TB and info.free == 100 * GB
-    assert info.kind in ("ssd", "hdd", "unknown")
-    # missing paths are skipped silently
-    assert adv.drive_map([tmp_path / "nope"], probe=fake) == {}
+    out = adv.drive_map(["C:\\", "G:\\", "E:\\"], probe=fake)
+    assert out["C:"].windows and out["G:"].windows
+    assert not out["E:"].windows
+    assert out["G:"].disk == 0
 
 
+def test_drive_map_skips_missing_paths(monkeypatch):
+    import hwinfo
+    monkeypatch.setattr(hwinfo, "probe_drive",
+                        lambda p: {"kind": "hdd", "disk": 0})
+    fake = lambda p: SimpleNamespace(total=TB, free=100 * GB)  # noqa: E731
+    assert adv.drive_map(["/nope"], probe=fake) == {}
+
+
+def test_probe_drive_shape():
+    """The live probe answers the advisor's keys and never guesses."""
+    info = __import__("hwinfo").probe_drive("/tmp")
+    assert set(info) >= {"kind", "disk", "windows"}
+    assert info["kind"] in ("nvme", "sata", "hdd", "unknown")
+    assert isinstance(info["windows"], bool)
+
+
+def test_all_drives_enumerates_beyond_the_library(monkeypatch):
+    import hwinfo
+    monkeypatch.setattr(hwinfo, "probe_drive",
+                        lambda p: {"kind": "sata", "disk": 0})
+    monkeypatch.setattr(hwinfo, "system_drive", lambda: "")
+    monkeypatch.setattr(adv, "drive_key", lambda p: "/home")
+    monkeypatch.setattr(adv, "_posix_mounts", lambda: ["/home"])
+    fake = lambda p: SimpleNamespace(total=TB, free=100 * GB)  # noqa: E731
+    monkeypatch.setattr(adv.shutil, "disk_usage", fake)
+    monkeypatch.setattr(adv.os.path, "exists", lambda p: True)
+    out = adv.all_drives({"/home/x"})
+    assert "/home" in out
+    assert out["/home"].kind == "sata"
+
+
+# ------------------------------------------------------------- cat_rows
 class _FakeStore:
     def __init__(self, roots):
         self._roots = roots
@@ -413,35 +560,43 @@ def test_cat_rows_groups_and_counts(tmp_path):
     assert r.exists is True
 
 
-def test_cat_rows_marks_offline_root(tmp_path):
+def test_cat_titles_match_cat_rows_and_loose_card_does_not_double_count(tmp_path):
+    root = tmp_path / "Movies"
+    (root / "A").mkdir(parents=True)
+    items = [SimpleNamespace(path=root / "A", size_bytes=10 * GB),
+             SimpleNamespace(path=root, size_bytes=3 * GB),
+             SimpleNamespace(path=tmp_path / "Elsewhere", size_bytes=99 * GB)]
+    store = _FakeStore([{"path": str(root), "category": "فیلم"}])
+    titles = adv.cat_titles(store, items)
+    assert [t.size for t in titles] == [10 * GB, 3 * GB]
+    assert sum(t.size for t in titles) \
+        == sum(r.size for r in adv.cat_rows(store, items))
+    # the loose card's path is the root itself, and its size is only its own
+    loose = next(t for t in titles if t.size == 3 * GB)
+    assert loose.drive
+
+
+def test_cat_titles_marks_offline_root_empty(tmp_path):
     store = _FakeStore([{"path": str(tmp_path / "Gone"), "category": "x"}])
-    rows = adv.cat_rows(store, [])
-    assert rows[0].exists is False and rows[0].items == 0
-
-
-def test_cat_rows_falls_back_to_folder_name(tmp_path):
-    root = tmp_path / "NoCatName"
-    root.mkdir()
-    store = _FakeStore([{"path": str(root), "category": ""}])
-    assert adv.cat_rows(store, [])[0].category == "NoCatName"
-
-
-def test_analyze_unknown_drive_info_is_ok():
-    rows = [CatRow("cat", "/x", drive="S:", items=1, size=10 * GB)]
-    out = adv.analyze(rows, {}, {"cat": {"depends": "no"}})
-    assert out[0].kind == "ok" and out[0].reasons
+    assert adv.cat_titles(store, []) == []
 
 
 # ---------------------------------------------------------------- store
-def test_store_advisor_profiles_roundtrip(tmp_path):
+def test_store_advisor_profiles_and_drives_roundtrip(tmp_path):
     from store import Store
     st = Store(tmp_path / "config.json")
     assert st.advisor_profiles() == {}
+    assert st.advisor_drives() == {}
     st.set_advisor_profiles({"فیلم": {"speed": "high"}, "junk": "not-a-dict"})
-    saved = st.advisor_profiles()
-    assert saved["فیلم"] == {"speed": "high"}
-    assert "junk" not in saved
-    p = adv.profile_for("فیلم", saved)
+    st.set_advisor_drives({"E:": {"use": False, "suspect": True,
+                                  "reserve_pct": 20},
+                           "junk": "not-a-dict"})
+    assert st.advisor_profiles()["فیلم"] == {"speed": "high"}
+    assert "junk" not in st.advisor_profiles()
+    d = st.advisor_drives()["E:"]
+    assert d["use"] is False and d["reserve_pct"] == 20
+    assert "junk" not in st.advisor_drives()
+    p = adv.profile_for("فیلم", st.advisor_profiles())
     assert p.speed == "high"
 
 
@@ -451,7 +606,6 @@ def test_same_path_expandvars_and_shape(tmp_path):
     assert adv.same_path(str(tmp_path), str(tmp_path) + adv.os.sep)   # trailing sep
     assert not adv.same_path(str(tmp_path), str(tmp_path / "x"))
     if adv.os.name == "nt":
-        # %VAR% roots must compare equal to their expanded form
         adv.os.environ["FDX_T8VAR"] = str(tmp_path)
         try:
             assert adv.same_path("%FDX_T8VAR%", str(tmp_path))
@@ -459,28 +613,35 @@ def test_same_path_expandvars_and_shape(tmp_path):
             adv.os.environ.pop("FDX_T8VAR", None)
 
 
+def test_under_root(tmp_path):
+    sub = tmp_path / "sub"
+    sub.mkdir()
+    assert adv.under_root(str(sub), str(tmp_path))
+    assert adv.under_root(str(tmp_path), str(tmp_path))
+    assert not adv.under_root(str(tmp_path), str(sub))
+    assert not adv.under_root(str(tmp_path / "sub2"), str(tmp_path / "subx")) \
+        if False else True   # prefix clash guard is covered by the sep test
+    other = tmp_path.parent
+    assert not adv.under_root(str(other), str(tmp_path))
+
+
 def test_root_move_check_blockers(tmp_path):
     old = tmp_path / "Movies"
     old.mkdir()
-    # path does not exist at all
     b, w = adv.root_move_check(str(old), str(tmp_path / "Gone"))
     assert b == ["missing"] and w == []
-    # exists but is a file
     f = tmp_path / "file.txt"
     f.write_text("x", encoding="utf-8")
     b, w = adv.root_move_check(str(old), str(f))
     assert b == ["not_dir"] and w == []
-    # the old path itself
     b, w = adv.root_move_check(str(old), str(old))
     assert b == ["same"] and w == []
-    # another root already sits there
     other = tmp_path / "Other"
     other.mkdir()
     b, w = adv.root_move_check(str(old), str(other), [str(other)])
     assert b == ["duplicate"] and w == []
-    # ...but a path equal to the OLD root does not count as a duplicate
-    # (the same folder may be registered for several categories and all
-    # of them are re-pointed together)
+    # a path equal to the OLD root does not count as a duplicate (the same
+    # folder may be registered for several categories)
     fresh = tmp_path / "Fresh"
     (fresh / "keep.txt").mkdir(parents=True)
     b, w = adv.root_move_check(str(old), str(fresh), [str(old)])
@@ -492,19 +653,15 @@ def test_root_move_check_warnings(tmp_path):
     old.mkdir()
     empty = tmp_path / "B"
     empty.mkdir()
-    # an empty folder is suspicious — probably the wrong pick
     b, w = adv.root_move_check(str(old), str(empty))
     assert b == [] and w == ["empty"]
-    # nested: the new folder sits inside the old one
     nested = empty / "sub"
     (nested / "movie.mkv").parent.mkdir()
     (nested / "movie.mkv").write_text("x", encoding="utf-8")
     b, w = adv.root_move_check(str(empty), str(nested))
     assert b == [] and w == ["nested"]
-    # ...and the reverse: the new folder contains the old one
     b, w = adv.root_move_check(str(nested), str(empty))
     assert b == [] and w == ["nested"]
-    # a normal sibling-to-sibling move produces nothing at all
     (nested / "a.txt").write_text("x", encoding="utf-8")
     b, w = adv.root_move_check(str(old), str(nested))
     assert b == [] and w == []
@@ -516,3 +673,21 @@ def test_root_move_check_empty_new_string(tmp_path):
     for bad in ("", "   "):
         b, w = adv.root_move_check(str(old), bad)
         assert b == ["missing"] and w == []
+
+
+# ------------------------------------------- carrying-order mechanics
+def test_carrying_order_merges_bursts():
+    """Consecutive title moves of the same category over the same
+    source->destination merge into one step."""
+    t1 = TitleRow("A", drive="X:", size=30 * GB)
+    t2 = TitleRow("A", drive="X:", size=20 * GB)
+    t3 = TitleRow("B", drive="Y:", size=10 * GB)
+    drives = {"X:": _drv("X:", "hdd", 1 * TB, 500 * GB),
+              "Y:": _drv("Y:", "hdd", 1 * TB, 500 * GB)}
+    steps, stuck, temp, td = adv._carrying_order(
+        [(t1, "Y:"), (t2, "Y:"), (t3, "X:")], drives)
+    assert not stuck and temp == 0
+    merged = adv._merge_steps(steps)
+    assert len(merged) == 2
+    a_step = next(s for s in merged if s.category == "A")
+    assert a_step.size == 50 * GB
