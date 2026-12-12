@@ -42,6 +42,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   rating, cover) travels to the new path; the library rescans afterwards.
   Nothing is ever moved, copied or deleted by the app
 
+### Changed
+
+- Consolidation first — a category scattered over several drives (games
+  split over D/E/F, courses over two drives, …) is gathered onto exactly
+  ONE drive in the final layout, chosen by the category's size, its
+  importance (the user's answers) and each drive's kind (NVMe / SATA SSD /
+  HDD): speed-hungry data lands on the SSD, easy-to-re-download archives
+  leave the fast drives free. The verdict is always an explicit assignment
+  ("this category belongs on drive X") — the result page now opens with a
+  "📋 What goes where" list, one line per category (now → destination →
+  bytes to move), and the advisor never blesses the current scatter as
+  "already fine". Only a category bigger than EVERY drive still spans
+  several drives — the fewest possible, stated honestly with a "cannot sit
+  in one place" chip
+
 ## [1.0.0] - 2026-11-18
 
 The first stable release — everything below is what FolderDex 1.0.0 is.

@@ -183,9 +183,12 @@ def test_ac3_big_category_splits_at_title_level():
     assert a.reasons                                   # the split is explained
 
 
-def test_current_spread_that_is_already_optimal_is_a_stay():
-    """A category spread over several drives is NOT a defect: if the pieces
-    already sit where the final layout wants them, nothing moves."""
+def test_scatter_that_cannot_unify_is_an_honest_split():
+    """CONSOLIDATION FIRST: a category spread over several drives is never
+    blessed as "the current spread is fine". When no single drive can hold
+    it whole, the verdict is the honest split — it spans the fewest drives,
+    nothing moves (the pieces already sit in the minimal set) and the
+    report says a bigger drive would be needed for one place."""
     drives = {"A:": _drv("A:", "hdd", 931 * GB, 100 * GB),
               "B:": _drv("B:", "hdd", 931 * GB, 100 * GB)}
     rows = [CatRow("بزرگ", "/x1", drive="A:", size=600 * GB),
@@ -194,23 +197,73 @@ def test_current_spread_that_is_already_optimal_is_a_stay():
     out, rep = adv.relayout(rows, tt, drives,
                             {"بزرگ": _p(replace="easy", usage="archive")})
     a = out[0]
-    assert a.kind == "stay" and a.lands == {} and a.deficit == 0
+    assert a.kind == "split" and a.lands == {} and a.deficit == 0
+    assert a.hosts == 2                       # the fewest possible: 2 drives
     assert rep.moves == [] and rep.order == []
 
 
+def test_scatter_shrinks_to_the_fewest_drives():
+    """A 3-way scatter that cannot unify but CAN live on 2 drives must shed
+    the third drive — one part moves, the verdict says 2 drives."""
+    drives = {"A:": _drv("A:", "hdd", 1 * TB, 150 * GB),
+              "B:": _drv("B:", "hdd", 1 * TB, 150 * GB),
+              "C:": _drv("C:", "hdd", 1 * TB, 150 * GB)}
+    rows = [CatRow("بازی", "/g1", drive="A:", size=100 * GB),
+            CatRow("بازی", "/g2", drive="B:", size=100 * GB),
+            CatRow("بازی", "/g3", drive="C:", size=50 * GB)]
+    tt = (_titles("بازی", [(100 * GB, "A:")])
+          + _titles("بازی", [(100 * GB, "B:")])
+          + _titles("بازی", [(50 * GB, "C:")]))
+    out, rep = adv.relayout(rows, tt, drives, {"بازی": _p()})
+    a = out[0]
+    # no single drive holds 250 GB whole (150 free + the rest of the library
+    # minus the reserve) — but two of them do, so one drive must retire
+    assert a.kind == "split" and a.deficit == 0
+    assert a.hosts == 2
+    assert sum(int(v) for v in a.lands.values()) == 50 * GB   # only C moves
+
+
 def test_ac3b_spread_category_consolidates_when_room_exists():
-    """A spread category with a big enough single drive consolidates whole."""
+    """A spread category with a big enough single drive consolidates whole —
+    THE core consolidation promise: everything of the category ends up on
+    one drive, the verdict names it, and the reasons start with the
+    assignment."""
     drives = {"A:": _drv("A:", "hdd", 931 * GB, 700 * GB),
-              "B:": _drv("B:", "hdd", 931 * GB, 10 * GB)}
+              "B:": _drv("B:", "hdd", 931 * GB, 10 * GB),
+              "C:": _drv("C:", "hdd", 931 * GB, 10 * GB)}
     rows = [CatRow("بزرگ", "/x1", drive="A:", size=50 * GB),
-            CatRow("بزرگ", "/x2", drive="B:", size=50 * GB)]
-    tt = _titles("بزرگ", [(50 * GB, "A:"), (50 * GB, "B:")])
+            CatRow("بزرگ", "/x2", drive="B:", size=50 * GB),
+            CatRow("بزرگ", "/x3", drive="C:", size=50 * GB)]
+    tt = (_titles("بزرگ", [(50 * GB, "A:")])
+          + _titles("بزرگ", [(50 * GB, "B:")])
+          + _titles("بزرگ", [(50 * GB, "C:")]))
     out, rep = adv.relayout(rows, tt, drives,
                             {"بزرگ": _p(replace="easy", usage="archive")})
     a = out[0]
     assert a.kind == "move" and a.target == "A:"
-    assert a.lands == {"A:": 50 * GB}
+    assert a.lands == {"A:": 100 * GB}        # the B and C parts arrive
     assert rep.plans["B:"].outgoing == 50 * GB
+    assert rep.plans["C:"].outgoing == 50 * GB
+    assert "A:" in a.reasons[0]               # assignment-first wording
+
+
+def test_important_fast_scatter_lands_on_the_ssd():
+    """A scattered speed-important category (AI models split over two HDDs)
+    consolidates onto the SATA SSD — importance and drive kind pick the
+    destination, not where the pieces happen to be."""
+    drives = {"D:": _drv("D:", "hdd", 2 * TB, 40 * GB, disk=2),
+              "E:": _drv("E:", "hdd", 2 * TB, 40 * GB, disk=3),
+              "I:": _drv("I:", "sata", 1 * TB, 700 * GB, disk=0)}
+    cat = "مدل‌های هوش مصنوعی"
+    rows = [CatRow(cat, "/m1", drive="D:", size=60 * GB),
+            CatRow(cat, "/m2", drive="E:", size=60 * GB)]
+    tt = _titles(cat, [(60 * GB, "D:"), (60 * GB, "E:")])
+    out, rep = adv.relayout(rows, tt, drives, {cat: _p(speed="high")})
+    a = out[0]
+    assert a.kind == "move" and a.target == "I:"
+    assert a.lands == {"I:": 120 * GB}        # both parts arrive whole
+    assert rep.plans["D:"].outgoing == 60 * GB
+    assert rep.plans["E:"].outgoing == 60 * GB
 
 
 # ------------------ acceptance 4: fast category avoids the Windows NVMe

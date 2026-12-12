@@ -173,7 +173,16 @@ Language: [English](FEATURES.md) · [فارسی](FEATURES.fa.md)
   messages). Only titles that fit on NO eligible drive count into the
   deficit — each byte exactly once, with the blocking rule named — and a
   category that fits whole on no drive splits at title level across the
-  fewest drives. No file is ever moved by the app.
+  fewest drives. CONSOLIDATION FIRST: a category scattered over several
+  drives (games split over D/E/F, courses over two drives) is gathered
+  onto exactly ONE drive — chosen by the category's size, its importance
+  and each drive's kind (NVMe / SATA SSD / HDD): speed-hungry data lands
+  on the SSD, easy-to-re-download archives leave the fast drives free. The
+  result page opens with a "📋 What goes where" list — one explicit line
+  per category (now on … → destination → bytes to move) — and the advisor
+  never blesses the current scatter as "already fine"; only a category
+  bigger than every drive still spans several drives, the fewest possible.
+  No file is ever moved by the app.
 - After you move a folder yourself, "📍 Register new location" on the
   result page re-points a fully-moved root, adds a NEW root for the same
   category when only part of it moved, and carries the moved titles' info
