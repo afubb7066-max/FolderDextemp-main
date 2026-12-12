@@ -108,17 +108,25 @@ EN_REPORT = {
         "Your manually picked drive ({0}) was not found or is switched off for the library — the automatic rules took over.",
     "انتخاب دستی تو: این دسته باید روی {0} باشد.":
         "Your manual choice: this category belongs on {0}.",
-    "جای این دسته {0} است — همه‌ی فایل‌هایش همین حالا یک‌جا همان‌جاست.":
-        "This category's place is {0} — all of its files are already together there.",
+    "جای درستِ این دسته {0} است — همه‌ی فایل‌هایش همین حالا یک‌جا همان‌جاست.":
+        "This category's RIGHT place is {0} — all of its files are already together there.",
     "همه‌ی فایل‌های این دسته باید روی {0} یک‌جا شوند.":
         "All files of this category must sit together on {0}.",
     "الان روی {0} پخش است — برای یک‌جا شدن، {1} باید جابه‌جا شود.":
         "It is currently spread over {0} — {1} has to move for it to become one place.",
-    "این دسته از هر درایوی بزرگ‌تر است — کاملِ یک‌جا جا نمی‌شود؛ کمترین حالت: بین {0} درایو پخش می‌شود؛ هیچ عنوانی دو تکه نمی‌شود.":
-        ("This category is bigger than every drive — it cannot sit in one place; the minimum: it spans {0} drives; "
-         "no title is ever cut in two."),
-    "هیچ جابه‌جایی لازم نیست — تکه‌ها همین‌طور پخش می‌مانند؛ برای یک‌جا شدن به درایوی بزرگ‌تر نیاز است.":
-        ("Nothing has to move — the pieces stay spread as they are; making it one place needs a bigger drive."),
+    "این دسته از هر درایوی بزرگ‌تر است — کاملِ یک‌جا جا نمی‌شود؛ هیچ عنوانی دو تکه نمی‌شود؛ کمترین حالت: بین {0} درایو.":
+        ("This category is bigger than every drive — it cannot sit in one place; no title is ever cut in two; "
+         "the minimum: {0} drives."),
+    "هیچ درایوی این دسته را کامل جا نمی‌دهد — کمترین حالت: بین {0} درایو؛ هیچ عنوانی دو تکه نمی‌شود.":
+        ("No drive can hold this category whole — the minimum: {0} drives; no title is ever cut in two."),
+    "بهترین چیدمان: بیشترینِ ممکن روی {0}{1}.":
+        "The best layout: as much as possible on {0}{1}.",
+    "؛ سرریز روی {0}": "; the overflow on {0}",
+    "تکه‌ها سر جایشان می‌مانند — برای یک‌جا شدنِ کامل، حدود {0} فضای بیشتر لازم است (بیشترین خالیِ درایوهای مجاز الان {1} است).":
+        ("The pieces stay where they are — to sit in one place, about {0} more room is needed "
+         "(the most free room on any eligible drive right now: {1})."),
+    "این دسته کامل روی {0} است — جای بهتری که کامل جا شود پیدا نشد؛ سر جایش می‌ماند.":
+        "This category is whole on {0} — no better place that fits whole was found; it stays.",
     "عنوانی از این دسته برای چیدن پیدا نشد — چیزی برای جابه‌جا کردن نیست.":
         "No titles of this category were found to place — there is nothing to move.",
     "{0} به {1} می‌آید.": "{0} arrives on {1}.",
@@ -186,6 +194,9 @@ EN_REPORT = {
         "✓ The final layout is achievable — the suggested order below runs on today's free space alone.",
     "✓ چیدمان نهایی شدنی است — همه‌ی دسته‌ها جای درستشان را گرفتند.":
         "✓ The final layout is achievable — every category got its right place.",
+    "⚠ اجرای کامل این چیدمان به {0} فضای بیشتر نیاز دارد — کارتِ هر درایو نشان می‌دهد کدام درایو کمبود دارد و کدام دسته‌ها روی آن می‌نشینند.":
+        ("⚠ Carrying this layout out fully needs {0} more room — each drive's card shows which drive falls short "
+         "and which categories land on it."),
     "⚠ چیدمان کامل نمی‌شود — {0} از عناوین کتابخانه روی هیچ درایو مجازی جا نمی‌شود (جزئیات پایین صفحه).":
         "⚠ The layout cannot be completed — {0} of the library's titles fit on no eligible drive (details at the bottom).",
     "⚠ اما انتقالش فعلاً فضای موقت می‌خواهد: در بن‌بستِ ترتیبِ پیشنهادی، حدود {0} فضای موقت روی {1} لازم است (چیزی را موقتاً آن‌جا بگذار، بقیه را بچین، بعد برگردان).":
@@ -214,6 +225,10 @@ EN_REPORT = {
     "فاصله‌ی خالی نهایی تا رزرو ({0}): {1}":
         "Final free vs the reserve ({0}): {1}",
     "{0} زیر رزرو": "{0} below the reserve",
+    "این درایو همین حالا {0} زیر رزرو است — این چیدمان آن را بدتر نمی‌کند.":
+        "This drive is already {0} below its reserve — this layout does not make it worse.",
+    "این درایو همین حالا {0} زیر رزرو است — این چیدمان چیزی از فضایش کم نمی‌کند.":
+        "This drive is already {0} below its reserve — this layout does not take any more of its space.",
     "دسته «{0}»{1}": "Category “{0}”{1}",
     " ({0} می‌آید)": " ({0} arrives)",
     "📦 از کجا به کجا": "📦 From where to where",
@@ -253,6 +268,4 @@ EN_REPORT = {
     "ثبت شد: {0} ← {1}\nاطلاعاتِ عنوان‌های جابه‌جاشده به مسیر تازه منتقل شد.":
         "Registered: {0} ← {1}\nThe moved titles' info was carried to the new path.",
     "{0} عنوان به مسیر تازه منتقل شد.": "{0} titles were carried to the new path.",
-    "چیدمان به این دسته اجازه‌ی جابه‌جایی نمی‌دهد — سر جایش می‌ماند تا فضای درایوها اجازه دهد.":
-        "The layout cannot grant this category a move — it stays put until the drives' space allows one.",
 }
